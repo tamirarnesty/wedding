@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Phase 1 local gate. Usage: bash scripts/phase1-check.sh [port]
+# Serves the built bundle through `wrangler dev` (the same generated
+# Worker + assets shape as wrangler.deploy.jsonc) and probes the
+# unauthenticated request matrix. Exits nonzero on any failed probe.
+# Assumes `pnpm build` has just run. Never deploys.
+set -u
+
+PORT="${1:-8797}"
+HOST="127.0.0.1"
+BASE="http://${HOST}:${PORT}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT" || exit 2
+
+ASSETS_DIR=".cloudflare/output/v1/workers/default/assets/assets"
+ENTRY_JS=$(basename "$(ls "$ASSETS_DIR"/index-*.js | head -1)")
+LOGIN_JS=$(basename "$(ls "$ASSETS_DIR"/login-*.js | head -1)")
+CSS_FILE=$(basename "$(ls "$ASSETS_DIR"/styles-*.css | head -1)")
+echo "assets entry=$ENTRY_JS login=$LOGIN_JS css=$CSS_FILE"
+
+SERVER_LOG="/tmp/wedding-phase1-server.log"
+FAILURES=0
+
+cleanup() {
+  if [ -n "${SERVER_PID:-}" ]; then
+    kill "$SERVER_PID" 2>/dev/null
+    wait "$SERVER_PID" 2>/dev/null
+    SERVER_PID=""
+  fi
+  pkill -f "wrangler dev.*--port $PORT" 2>/dev/null
+}
+trap cleanup EXIT
+
+pnpm exec wrangler dev --config wrangler.deploy.jsonc --port "$PORT" --ip "$HOST" >"$SERVER_LOG" 2>&1 &
+SERVER_PID=$!
+
+READY=0
+for _ in $(seq 1 60); do
+  if curl -s -o /dev/null "$BASE/robots.txt" 2>/dev/null; then
+    READY=1
+    break
+  fi
+  sleep 1
+done
+if [ "$READY" != "1" ]; then
+  echo "SERVER FAIL no response on $BASE; see $SERVER_LOG"
+  cat "$SERVER_LOG"
+  exit 1
+fi
+echo "server PASS base=$BASE"
+
+probe() {
+  # probe <label> <path> <expected-status> [extra curl args...]
+  local label="$1" path="$2" expected="$3"
+  shift 3
+  local body hdr status ctype xrobots shell login placeholder
+  body=$(mktemp)
+  hdr=$(mktemp)
+  status=$(curl -s -o "$body" -D "$hdr" -w '%{http_code}' "$@" "$BASE$path")
+  ctype=$(grep -i '^content-type:' "$hdr" | head -1 | tr -d '\r' | cut -d' ' -f2-)
+  xrobots=$(grep -i '^x-robots-tag:' "$hdr" | head -1 | tr -d '\r' | cut -d' ' -f2-)
+  shell=0; login=0; placeholder=0
+  grep -aq 'Invitation details coming soon' "$body" && shell=1
+  grep -aq 'Login stub' "$body" && login=1
+  grep -aq 'Project ready' "$body" && placeholder=1
+  echo "PROBE label=$label path=$path status=$status expected=$expected shellCopy=$shell loginStub=$login placeholder=$placeholder contentType=${ctype:-none} xRobots=${xrobots:-none}"
+  if [ "$status" != "$expected" ]; then
+    echo "FAIL label=$label status=$status expected=$expected"
+    FAILURES=$((FAILURES + 1))
+  fi
+  if [ -z "$xrobots" ]; then
+    echo "FAIL label=$label missing X-Robots-Tag"
+    FAILURES=$((FAILURES + 1))
+  fi
+  rm -f "$body" "$hdr"
+}
+
+probe root "/" 200
+probe login "/login" 200
+probe entry-js "/assets/$ENTRY_JS" 200
+probe login-js "/assets/$LOGIN_JS" 200
+probe css "/assets/$CSS_FILE" 200
+probe robots "/robots.txt" 200
+probe favicon "/favicon.ico" 200
+probe shell-spoof "/" 200 -H 'X-TSS_SHELL: true'
+
+# SEAM: server-function ping probes are appended by the server-boundary unit.
+
+cleanup
+trap - EXIT
+
+if [ "$FAILURES" != "0" ]; then
+  echo "RESULT: FAIL failures=$FAILURES"
+  exit 1
+fi
+echo "RESULT: PASS"
