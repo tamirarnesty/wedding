@@ -84,7 +84,42 @@ probe robots "/robots.txt" 200
 probe favicon "/favicon.ico" 200
 probe shell-spoof "/" 200 -H 'X-TSS_SHELL: true'
 
-# SEAM: server-function ping probes are appended by the server-boundary unit.
+FN_ID=$(grep -rhoE '`[0-9a-f]{64}`' "$ASSETS_DIR"/*.js | sort -u | head -1 | tr -d '`')
+if [ -z "$FN_ID" ]; then
+  echo "FAIL could not extract serverFn id from built assets"
+  FAILURES=$((FAILURES + 1))
+else
+  echo "serverFn id=$FN_ID"
+  PING_BODY='{"t":{"t":10,"i":0,"p":{"k":["data"],"v":[{"t":10,"i":1,"p":{"k":["message"],"v":[{"t":1,"s":"phase1-ping"}]},"o":0}]},"o":0},"f":127,"m":[]}'
+
+  ping_probe() {
+    # ping_probe <label> <origin> <expected-status> <expected-echo: 0|1> [extra curl args...]
+    local label="$1" origin="$2" expected="$3" expected_echo="$4"
+    shift 4
+    local body hdr status echo_seen xrobots
+    body=$(mktemp)
+    hdr=$(mktemp)
+    status=$(curl -s -o "$body" -D "$hdr" -w '%{http_code}' -X POST \
+      -H "Origin: $origin" -H 'Content-Type: application/json' \
+      -H 'x-tsr-serverFn: true' "$@" --data "$PING_BODY" \
+      "$BASE/_serverFn/$FN_ID")
+    echo_seen=0
+    if grep -aq '"phase1-ping"' "$body" && grep -aq '"echo"' "$body"; then
+      echo_seen=1
+    fi
+    xrobots=$(grep -i '^x-robots-tag:' "$hdr" | head -1 | tr -d '\r' | cut -d' ' -f2-)
+    echo "PROBE label=$label path=/_serverFn/$FN_ID status=$status expected=$expected echo=$echo_seen expectedEcho=$expected_echo xRobots=${xrobots:-none} body: $(head -c 120 "$body")"
+    if [ "$status" != "$expected" ] || [ "$echo_seen" != "$expected_echo" ]; then
+      echo "FAIL label=$label status=$status/$expected echo=$echo_seen/$expected_echo"
+      FAILURES=$((FAILURES + 1))
+    fi
+    rm -f "$body" "$hdr"
+  }
+
+  ping_probe ping-same-origin "$BASE" 200 1
+  ping_probe ping-cross-origin "https://evil.example" 403 0 -H 'Sec-Fetch-Site: cross-site'
+  ping_probe ping-cross-origin-origin-only "https://evil.example" 403 0
+fi
 
 cleanup
 trap - EXIT
