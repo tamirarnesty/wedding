@@ -121,6 +121,20 @@ else
   ping_probe ping-cross-origin-origin-only "https://evil.example" 403 0
 fi
 
+for META_PATH in "/" "/login"; do
+  META_BODY=$(mktemp)
+  curl -s -o "$META_BODY" "$BASE$META_PATH"
+  META_OK=1
+  grep -aq '<title>Wedding</title>' "$META_BODY" || META_OK=0
+  grep -aq '<meta name="robots" content="noindex, nofollow"/>' "$META_BODY" || META_OK=0
+  echo "PROBE label=meta path=$META_PATH title+robotsMeta=$META_OK"
+  if [ "$META_OK" != "1" ]; then
+    echo "FAIL label=meta path=$META_PATH missing title or robots meta"
+    FAILURES=$((FAILURES + 1))
+  fi
+  rm -f "$META_BODY"
+done
+
 cleanup
 trap - EXIT
 
