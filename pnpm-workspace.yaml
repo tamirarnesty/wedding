@@ -10,6 +10,10 @@ permissions:
     skills: [react-start]
   '@ui-sdk/core':
     skills: true
+  esbuild:
+    build: true
+  workerd:
+    build: true
 skills:
   dirs:
     - .agents/skills
