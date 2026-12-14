@@ -35,7 +35,7 @@ const fetchWithNoindex = async (request: Request, env: Env) => {
     ASSET_PREFIXES.some((prefix) => pathname.startsWith(prefix))
 
   const upstream = async () => {
-    if (isAsset && env?.ASSETS) {
+    if (isAsset && env.ASSETS) {
       return env.ASSETS.fetch(request)
     }
     return serverEntry.fetch(request)
