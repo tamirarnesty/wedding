@@ -33,23 +33,69 @@ echo "assets entry=${ENTRY_JS##*/} login=${LOGIN_JS##*/} css=${CSS_FILE##*/}"
 
 SERVER_LOG="/tmp/wedding-phase1-server.log"
 FAILURES=0
+SERVER_PID=""
+
+# Print descendants of $1 (deepest first), one PID per line.
+collect_descendants() {
+  local parent="$1" child
+  for child in $(pgrep -P "$parent" 2>/dev/null); do
+    collect_descendants "$child"
+    echo "$child"
+  done
+}
 
 cleanup() {
-  if [ -n "${SERVER_PID:-}" ]; then
-    kill "$SERVER_PID" 2>/dev/null
+  if [ -n "$SERVER_PID" ]; then
+    local descendants pid survivors=""
+    descendants=$(collect_descendants "$SERVER_PID")
+    # Stop only this run's launcher group/tree. Never pattern-kill:
+    # a command-line pattern would also match servers from other runs.
+    if [ "$(ps -o pgid= -p "$SERVER_PID" 2>/dev/null | tr -d ' ')" = "$SERVER_PID" ]; then
+      kill -TERM -- "-$SERVER_PID" 2>/dev/null || kill "$SERVER_PID" 2>/dev/null
+    else
+      kill "$SERVER_PID" 2>/dev/null
+    fi
     wait "$SERVER_PID" 2>/dev/null
+    for pid in $descendants; do
+      kill "$pid" 2>/dev/null
+    done
+    for _ in $(seq 1 20); do
+      survivors=""
+      for pid in $descendants; do
+        kill -0 "$pid" 2>/dev/null && survivors="$survivors $pid"
+      done
+      [ -z "$survivors" ] && break
+      sleep 0.1
+    done
+    for pid in $survivors; do
+      kill -9 "$pid" 2>/dev/null
+    done
     SERVER_PID=""
   fi
-  pkill -f "wrangler dev.*--port $PORT" 2>/dev/null
 }
 trap cleanup EXIT
 
-pnpm exec wrangler dev --config wrangler.deploy.jsonc --port "$PORT" --ip "$HOST" >"$SERVER_LOG" 2>&1 &
+# Refuse to test a server this run did not start: anything already
+# answering on the port (any HTTP response) invalidates the gate.
+if curl -s --max-time 5 -o /dev/null "$BASE/robots.txt" 2>/dev/null; then
+  echo "FAIL port $PORT already answers at $BASE before launch; refusing to probe another server"
+  exit 1
+fi
+
+set -m
+pnpm exec wrangler dev --config wrangler.deploy.jsonc --port "$PORT" --ip "$HOST" >"$SERVER_LOG" 2>&1 </dev/null &
 SERVER_PID=$!
 
 READY=0
+ready_code=""
 for _ in $(seq 1 300); do
-  if curl -s --max-time 5 -o /dev/null "$BASE/robots.txt" 2>/dev/null; then
+  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    echo "SERVER FAIL launcher pid $SERVER_PID died during startup; see $SERVER_LOG"
+    cat "$SERVER_LOG"
+    exit 1
+  fi
+  ready_code=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "$BASE/robots.txt" 2>/dev/null) || ready_code=""
+  if [ "$ready_code" = "200" ]; then
     READY=1
     break
   fi
