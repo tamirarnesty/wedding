@@ -14,21 +14,21 @@ const checkOnly = process.argv.includes("--check")
 let shell
 try {
   shell = readFileSync(SHELL_PATH, "utf8")
-} catch {
+} catch (error) {
+  if (error?.code !== "ENOENT") throw error
   console.error(
     `generate-login-assets: missing ${SHELL_PATH}; run vite build first`,
   )
   process.exit(1)
 }
 
-const seen = new Set()
-const paths = []
-for (const match of shell.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)) {
-  if (!seen.has(match[1])) {
-    seen.add(match[1])
-    paths.push(match[1])
-  }
-}
+const paths = [
+  ...new Set(
+    [...shell.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map(
+      (match) => match[1],
+    ),
+  ),
+]
 
 if (paths.length === 0) {
   console.error("generate-login-assets: no /assets/ references in shell")
@@ -44,7 +44,8 @@ if (checkOnly) {
   let current = ""
   try {
     current = readFileSync(OUT_PATH, "utf8")
-  } catch {
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error
     current = ""
   }
   if (current !== body) {
