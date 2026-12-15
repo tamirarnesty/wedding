@@ -13,6 +13,7 @@
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx}\"",
     "check": "prettier --check \"**/*.{ts,tsx,js,jsx}\"",
     "typecheck": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide && tsc --noEmit",
+    "test:e2e": "playwright test",
     "cf-typegen": "wrangler types",
     "prepare": "husky"
   },
@@ -36,6 +37,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.3",
     "@interfere/landmines": "^0.4.0",
+    "@playwright/test": "^1.66.0",
     "@tanstack/intent": "^0.5.7",
     "@tanstack/router-cli": "^1.167.45",
     "@types/node": "^22",
