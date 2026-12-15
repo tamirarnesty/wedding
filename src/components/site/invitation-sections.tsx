@@ -1,9 +1,6 @@
 import { m } from "@/paraglide/messages.js"
-import { formatEventDate, getLocale } from "@/lib/i18n"
 
 const InvitationSections = () => {
-  const date = formatEventDate(getLocale())
-
   return (
     <>
       <section>
@@ -12,7 +9,7 @@ const InvitationSections = () => {
       </section>
       <section>
         <h2>{m.countdown_heading()}</h2>
-        <p className="text-pretty">{m.countdown_body({ date })}</p>
+        <p className="text-pretty">{m.countdown_body()}</p>
       </section>
       <section>
         <h2>{m.venue_heading()}</h2>

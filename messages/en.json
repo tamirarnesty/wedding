@@ -8,7 +8,7 @@
   "hero_heading": "We're getting married",
   "hero_subheading": "Invitation details coming soon.",
   "countdown_heading": "Countdown",
-  "countdown_body": "The celebration is on {date}.",
+  "countdown_body": "Date and countdown land with the real invitation details.",
   "venue_heading": "Venue and directions",
   "venue_body": "Placeholder venue. Address and map land with the real copy.",
   "schedule_heading": "Schedule",
@@ -30,14 +30,10 @@
   "rsvp_intro": "This form is a draft-only placeholder. Nothing is saved on a server.",
   "rsvp_name_label": "Your name",
   "rsvp_note_label": "A note",
-  "rsvp_save": "Save draft locally",
-  "rsvp_clear": "Clear draft",
+  "rsvp_submit": "Send RSVP",
   "rsvp_restored": "Restored your draft from this device.",
-  "rsvp_saved": "Draft stored on this device.",
   "rsvp_cleared": "Draft cleared.",
-  "not_found_heading": "404",
   "not_found_body": "The requested page could not be found.",
   "login_heading": "Login stub",
-  "login_body": "Stub route only. The password gate arrives in a later phase.",
-  "ping_label": "Ping server"
+  "login_body": "Stub route only. The password gate arrives in a later phase."
 }

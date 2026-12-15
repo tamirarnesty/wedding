@@ -32,12 +32,17 @@ const fetchWithNoindex = async (request: Request, env: Env) => {
 
   return paraglideMiddleware(request, async ({ locale }) => {
     const response = withNoindex(await serverEntry.fetch(request), pathname)
-    // Cookie is first in the locale strategy. Write it on the document
-    // response so hydration matches Accept-Language on first visit.
-    response.headers.append(
-      "Set-Cookie",
-      `${cookieName}=${locale}; Path=/; Max-Age=${String(cookieMaxAge)}; SameSite=Lax`
-    )
+    // Cookie is first in the locale strategy. Write it on HTML document
+    // responses only, so hydration matches Accept-Language on first visit
+    // without rewriting the cookie on server function responses.
+    if (response.headers.get("content-type")?.includes("text/html")) {
+      const secure =
+        new URL(request.url).protocol === "https:" ? "; Secure" : ""
+      response.headers.append(
+        "Set-Cookie",
+        `${cookieName}=${locale}; Path=/; Max-Age=${String(cookieMaxAge)}; SameSite=Lax${secure}`
+      )
+    }
     return response
   })
 }

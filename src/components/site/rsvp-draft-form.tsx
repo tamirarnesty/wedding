@@ -15,7 +15,9 @@ const RsvpDraftForm = () => {
 
   useEffect(() => {
     const stored = readDraft()
-    if (!stored) return
+    if (!stored) {
+      return
+    }
     setDraft(stored)
     setStatus(m.rsvp_restored())
   }, [])
@@ -62,7 +64,7 @@ const RsvpDraftForm = () => {
           />
         </label>
         <div className="flex flex-wrap gap-2">
-          <Button type="submit">{m.rsvp_save()}</Button>
+          <Button type="submit">{m.rsvp_submit()}</Button>
         </div>
       </form>
       {status ? <p className="text-pretty">{status}</p> : null}

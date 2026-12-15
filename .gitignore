@@ -16,5 +16,6 @@ todos.json
 # typescript
 *.tsbuildinfo
 
-# Paraglide plugin cache. Compiled runtime lives in src/paraglide.
+# Paraglide plugin cache and compiled runtime.
 project.inlang/cache
+src/paraglide

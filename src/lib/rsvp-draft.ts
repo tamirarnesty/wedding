@@ -1,5 +1,4 @@
-const householdId = "preview"
-const storageKey = `rsvp-draft:${householdId}`
+const storageKey = "rsvp-draft:preview"
 
 type RsvpDraft = {
   name: string
@@ -8,30 +7,22 @@ type RsvpDraft = {
 
 const emptyDraft = (): RsvpDraft => ({ name: "", note: "" })
 
-const isDraft = (value: unknown): value is RsvpDraft =>
-  typeof value === "object" &&
-  value !== null &&
-  "name" in value &&
-  "note" in value &&
-  typeof value.name === "string" &&
-  typeof value.note === "string"
-
 const readDraft = (): RsvpDraft | null => {
   const raw = sessionStorage.getItem(storageKey)
-  if (!raw) return null
-  let parsed: unknown
+  if (!raw) {
+    return null
+  }
   try {
-    parsed = JSON.parse(raw)
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error
+    const parsed = JSON.parse(raw) as { name?: unknown; note?: unknown }
+    if (typeof parsed.name === "string" && typeof parsed.note === "string") {
+      return { name: parsed.name, note: parsed.note }
+    }
+  } catch {
     sessionStorage.removeItem(storageKey)
     return null
   }
-  if (!isDraft(parsed)) {
-    sessionStorage.removeItem(storageKey)
-    return null
-  }
-  return parsed
+  sessionStorage.removeItem(storageKey)
+  return null
 }
 
 const writeDraft = (draft: RsvpDraft) => {
@@ -42,5 +33,5 @@ const clearDraft = () => {
   sessionStorage.removeItem(storageKey)
 }
 
-export { clearDraft, emptyDraft, householdId, readDraft, writeDraft }
+export { clearDraft, emptyDraft, readDraft, writeDraft }
 export type { RsvpDraft }

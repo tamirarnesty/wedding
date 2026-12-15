@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-router"
 import appCss from "../styles.css?url"
 import { m } from "@/paraglide/messages.js"
-import { getLocale, getTextDirection } from "@/lib/i18n"
+import { getLocale, getTextDirection } from "@/paraglide/runtime.js"
 import { LanguageToggle } from "@/components/site/language-toggle"
 
 const RootDocument = ({ children }: { children: React.ReactNode }) => {
@@ -62,7 +62,7 @@ export const Route = createRootRoute({
   }),
   notFoundComponent: () => (
     <>
-      <h1>{m.not_found_heading()}</h1>
+      <h1>404</h1>
       <p className="text-pretty">{m.not_found_body()}</p>
     </>
   ),
