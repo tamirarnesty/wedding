@@ -12,12 +12,6 @@ import { LOGIN_ASSET_PATHS } from "./login-assets.generated"
 // Phase 3 will use as the unauthenticated allowlist roots. Hashes are
 // generated at build time by scripts/generate-login-assets.mjs and
 // must never be hardcoded here.
-type Env = {
-  ASSETS?: {
-    fetch: (request: Request) => Promise<Response>
-  }
-}
-
 const LOGIN_ASSETS = new Set<string>(LOGIN_ASSET_PATHS)
 const ASSET_PREFIXES = ["/assets/", "/photos/"]
 const ASSET_FILES = new Set([
@@ -35,7 +29,7 @@ const fetchWithNoindex = async (request: Request, env: Env) => {
     ASSET_PREFIXES.some((prefix) => pathname.startsWith(prefix))
 
   const upstream = async () => {
-    if (isAsset && env.ASSETS) {
+    if (isAsset) {
       return env.ASSETS.fetch(request)
     }
     return serverEntry.fetch(request)
@@ -53,4 +47,4 @@ const fetchWithNoindex = async (request: Request, env: Env) => {
 
 export default {
   fetch: fetchWithNoindex,
-}
+} satisfies ExportedHandler<Env>
