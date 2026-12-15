@@ -12,7 +12,7 @@ const App = () => {
   }
 
   return (
-    <main className="container mx-auto p-4 pt-16">
+    <>
       <h1>Wedding</h1>
       <p>Invitation details coming soon.</p>
       <p>
@@ -24,7 +24,7 @@ const App = () => {
         </Button>
       </p>
       {pingResult ? <p>{pingResult}</p> : null}
-    </main>
+    </>
   )
 }
 
