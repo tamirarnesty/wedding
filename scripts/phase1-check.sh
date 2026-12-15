@@ -18,18 +18,18 @@ LOGIN_JS=""
 CSS_FILE=""
 while IFS= read -r asset_path; do
   case "$asset_path" in
-    */index-*.js) ENTRY_JS=$(basename "$asset_path") ;;
-    */login-*.js) LOGIN_JS=$(basename "$asset_path") ;;
-    */styles-*.css) CSS_FILE=$(basename "$asset_path") ;;
+    */index-*.js) ENTRY_JS="$asset_path" ;;
+    */login-*.js) LOGIN_JS="$asset_path" ;;
+    */styles-*.css) CSS_FILE="$asset_path" ;;
   esac
 done <<EOF
-$(grep -oE '"/assets/[^"]+"' src/login-assets.generated.ts | tr -d '"')
+$(grep -oE '/assets/[^"]+' src/login-assets.generated.ts)
 EOF
 if [ -z "$ENTRY_JS" ] || [ -z "$LOGIN_JS" ] || [ -z "$CSS_FILE" ]; then
   echo "FAIL could not read login asset paths from src/login-assets.generated.ts"
   exit 1
 fi
-echo "assets entry=$ENTRY_JS login=$LOGIN_JS css=$CSS_FILE"
+echo "assets entry=${ENTRY_JS##*/} login=${LOGIN_JS##*/} css=${CSS_FILE##*/}"
 
 SERVER_LOG="/tmp/wedding-phase1-server.log"
 FAILURES=0
@@ -48,12 +48,12 @@ pnpm exec wrangler dev --config wrangler.deploy.jsonc --port "$PORT" --ip "$HOST
 SERVER_PID=$!
 
 READY=0
-for _ in $(seq 1 60); do
-  if curl -s -o /dev/null "$BASE/robots.txt" 2>/dev/null; then
+for _ in $(seq 1 300); do
+  if curl -s --max-time 5 -o /dev/null "$BASE/robots.txt" 2>/dev/null; then
     READY=1
     break
   fi
-  sleep 1
+  sleep 0.2
 done
 if [ "$READY" != "1" ]; then
   echo "SERVER FAIL no response on $BASE; see $SERVER_LOG"
@@ -71,7 +71,7 @@ do_fetch() {
   # do_fetch [curl args...] ; sets FETCH_BODY FETCH_HDR FETCH_STATUS FETCH_XROBOTS
   FETCH_BODY=$(mktemp)
   FETCH_HDR=$(mktemp)
-  FETCH_STATUS=$(curl -s -o "$FETCH_BODY" -D "$FETCH_HDR" -w '%{http_code}' "$@")
+  FETCH_STATUS=$(curl -s --max-time 15 -o "$FETCH_BODY" -D "$FETCH_HDR" -w '%{http_code}' "$@")
   FETCH_XROBOTS=$(grep -i '^x-robots-tag:' "$FETCH_HDR" | head -1 | tr -d '\r' | cut -d' ' -f2-)
 }
 
@@ -79,14 +79,17 @@ probe() {
   # probe <label> <path> <expected-status> <content: shell|login|any> [extra curl args...]
   local label="$1" path="$2" expected="$3" content="$4"
   shift 4
-  local ctype shell login placeholder
+  local ctype shell login placeholder markers title robots_meta
   do_fetch "$@" "$BASE$path"
   ctype=$(grep -i '^content-type:' "$FETCH_HDR" | head -1 | tr -d '\r' | cut -d' ' -f2-)
-  shell=0; login=0; placeholder=0
-  grep -aq 'Invitation details coming soon' "$FETCH_BODY" && shell=1
-  grep -aq 'Login stub' "$FETCH_BODY" && login=1
-  grep -aq 'Project ready' "$FETCH_BODY" && placeholder=1
-  echo "PROBE label=$label path=$path status=$FETCH_STATUS expected=$expected content=$content shellCopy=$shell loginStub=$login placeholder=$placeholder contentType=${ctype:-none} xRobots=${FETCH_XROBOTS:-none}"
+  markers=$(grep -aoE 'Invitation details coming soon|Login stub|Project ready|<title>Wedding</title>|<meta name="robots" content="noindex, nofollow"/>' "$FETCH_BODY" | sort -u)
+  shell=0; login=0; placeholder=0; title=0; robots_meta=0
+  case "$markers" in *"Invitation details coming soon"*) shell=1 ;; esac
+  case "$markers" in *"Login stub"*) login=1 ;; esac
+  case "$markers" in *"Project ready"*) placeholder=1 ;; esac
+  case "$markers" in *'<title>Wedding</title>'*) title=1 ;; esac
+  case "$markers" in *'<meta name="robots" content="noindex, nofollow"/>'*) robots_meta=1 ;; esac
+  echo "PROBE label=$label path=$path status=$FETCH_STATUS expected=$expected content=$content shellCopy=$shell loginStub=$login placeholder=$placeholder title=$title robotsMeta=$robots_meta contentType=${ctype:-none} xRobots=${FETCH_XROBOTS:-none}"
   if [ "$FETCH_STATUS" != "$expected" ]; then
     echo "FAIL label=$label status=$FETCH_STATUS expected=$expected"
     FAILURES=$((FAILURES + 1))
@@ -117,15 +120,19 @@ probe() {
     echo "FAIL label=$label placeholder copy present (Project ready)"
     FAILURES=$((FAILURES + 1))
   fi
+  if { [ "$path" = "/" ] || [ "$path" = "/login" ]; } && { [ "$title" != "1" ] || [ "$robots_meta" != "1" ]; }; then
+    echo "FAIL label=$label missing title or robots meta"
+    FAILURES=$((FAILURES + 1))
+  fi
   rm -f "$FETCH_BODY" "$FETCH_HDR"
 }
 
 probe root "/" 200 shell
 probe login "/login" 200 login
 probe login-trailing-slash "/login/" 200 login -L
-probe entry-js "/assets/$ENTRY_JS" 200 any
-probe login-js "/assets/$LOGIN_JS" 200 any
-probe css "/assets/$CSS_FILE" 200 any
+probe entry-js "$ENTRY_JS" 200 any
+probe login-js "$LOGIN_JS" 200 any
+probe css "$CSS_FILE" 200 any
 probe robots "/robots.txt" 200 any
 probe favicon "/favicon.ico" 200 any
 probe shell-spoof "/" 200 shell -H 'X-TSS_SHELL: true'
@@ -166,20 +173,6 @@ else
   ping_probe ping-cross-origin "https://evil.example" 403 0 -H 'Sec-Fetch-Site: cross-site'
   ping_probe ping-cross-origin-origin-only "https://evil.example" 403 0
 fi
-
-for META_PATH in "/" "/login"; do
-  META_BODY=$(mktemp)
-  curl -s -o "$META_BODY" "$BASE$META_PATH"
-  META_OK=1
-  grep -aq '<title>Wedding</title>' "$META_BODY" || META_OK=0
-  grep -aq '<meta name="robots" content="noindex, nofollow"/>' "$META_BODY" || META_OK=0
-  echo "PROBE label=meta path=$META_PATH title+robotsMeta=$META_OK"
-  if [ "$META_OK" != "1" ]; then
-    echo "FAIL label=meta path=$META_PATH missing title or robots meta"
-    FAILURES=$((FAILURES + 1))
-  fi
-  rm -f "$META_BODY"
-done
 
 cleanup
 trap - EXIT
