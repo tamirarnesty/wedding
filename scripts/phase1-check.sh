@@ -13,9 +13,22 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 2
 
 ASSETS_DIR=".cloudflare/output/v1/workers/default/assets/assets"
-ENTRY_JS=$(basename "$(ls "$ASSETS_DIR"/index-*.js | head -1)")
-LOGIN_JS=$(basename "$(ls "$ASSETS_DIR"/login-*.js | head -1)")
-CSS_FILE=$(basename "$(ls "$ASSETS_DIR"/styles-*.css | head -1)")
+ENTRY_JS=""
+LOGIN_JS=""
+CSS_FILE=""
+while IFS= read -r asset_path; do
+  case "$asset_path" in
+    */index-*.js) ENTRY_JS=$(basename "$asset_path") ;;
+    */login-*.js) LOGIN_JS=$(basename "$asset_path") ;;
+    */styles-*.css) CSS_FILE=$(basename "$asset_path") ;;
+  esac
+done <<EOF
+$(grep -oE '"/assets/[^"]+"' src/login-assets.generated.ts | tr -d '"')
+EOF
+if [ -z "$ENTRY_JS" ] || [ -z "$LOGIN_JS" ] || [ -z "$CSS_FILE" ]; then
+  echo "FAIL could not read login asset paths from src/login-assets.generated.ts"
+  exit 1
+fi
 echo "assets entry=$ENTRY_JS login=$LOGIN_JS css=$CSS_FILE"
 
 SERVER_LOG="/tmp/wedding-phase1-server.log"
@@ -49,40 +62,74 @@ if [ "$READY" != "1" ]; then
 fi
 echo "server PASS base=$BASE"
 
+FETCH_BODY=""
+FETCH_HDR=""
+FETCH_STATUS=""
+FETCH_XROBOTS=""
+
+do_fetch() {
+  # do_fetch [curl args...] ; sets FETCH_BODY FETCH_HDR FETCH_STATUS FETCH_XROBOTS
+  FETCH_BODY=$(mktemp)
+  FETCH_HDR=$(mktemp)
+  FETCH_STATUS=$(curl -s -o "$FETCH_BODY" -D "$FETCH_HDR" -w '%{http_code}' "$@")
+  FETCH_XROBOTS=$(grep -i '^x-robots-tag:' "$FETCH_HDR" | head -1 | tr -d '\r' | cut -d' ' -f2-)
+}
+
 probe() {
-  # probe <label> <path> <expected-status> [extra curl args...]
-  local label="$1" path="$2" expected="$3"
-  shift 3
-  local body hdr status ctype xrobots shell login placeholder
-  body=$(mktemp)
-  hdr=$(mktemp)
-  status=$(curl -s -o "$body" -D "$hdr" -w '%{http_code}' "$@" "$BASE$path")
-  ctype=$(grep -i '^content-type:' "$hdr" | head -1 | tr -d '\r' | cut -d' ' -f2-)
-  xrobots=$(grep -i '^x-robots-tag:' "$hdr" | head -1 | tr -d '\r' | cut -d' ' -f2-)
+  # probe <label> <path> <expected-status> <content: shell|login|any> [extra curl args...]
+  local label="$1" path="$2" expected="$3" content="$4"
+  shift 4
+  local ctype shell login placeholder
+  do_fetch "$@" "$BASE$path"
+  ctype=$(grep -i '^content-type:' "$FETCH_HDR" | head -1 | tr -d '\r' | cut -d' ' -f2-)
   shell=0; login=0; placeholder=0
-  grep -aq 'Invitation details coming soon' "$body" && shell=1
-  grep -aq 'Login stub' "$body" && login=1
-  grep -aq 'Project ready' "$body" && placeholder=1
-  echo "PROBE label=$label path=$path status=$status expected=$expected shellCopy=$shell loginStub=$login placeholder=$placeholder contentType=${ctype:-none} xRobots=${xrobots:-none}"
-  if [ "$status" != "$expected" ]; then
-    echo "FAIL label=$label status=$status expected=$expected"
+  grep -aq 'Invitation details coming soon' "$FETCH_BODY" && shell=1
+  grep -aq 'Login stub' "$FETCH_BODY" && login=1
+  grep -aq 'Project ready' "$FETCH_BODY" && placeholder=1
+  echo "PROBE label=$label path=$path status=$FETCH_STATUS expected=$expected content=$content shellCopy=$shell loginStub=$login placeholder=$placeholder contentType=${ctype:-none} xRobots=${FETCH_XROBOTS:-none}"
+  if [ "$FETCH_STATUS" != "$expected" ]; then
+    echo "FAIL label=$label status=$FETCH_STATUS expected=$expected"
     FAILURES=$((FAILURES + 1))
   fi
-  if [ -z "$xrobots" ]; then
+  if [ -z "$FETCH_XROBOTS" ]; then
     echo "FAIL label=$label missing X-Robots-Tag"
     FAILURES=$((FAILURES + 1))
   fi
-  rm -f "$body" "$hdr"
+  case "$content" in
+    shell)
+      if [ "$shell" != "1" ]; then
+        echo "FAIL label=$label missing shell copy (Invitation details coming soon)"
+        FAILURES=$((FAILURES + 1))
+      fi
+      ;;
+    login)
+      if [ "$login" != "1" ]; then
+        echo "FAIL label=$label missing login stub"
+        FAILURES=$((FAILURES + 1))
+      fi
+      if [ "$shell" = "1" ]; then
+        echo "FAIL label=$label returned home shell copy"
+        FAILURES=$((FAILURES + 1))
+      fi
+      ;;
+  esac
+  if [ "$placeholder" = "1" ]; then
+    echo "FAIL label=$label placeholder copy present (Project ready)"
+    FAILURES=$((FAILURES + 1))
+  fi
+  rm -f "$FETCH_BODY" "$FETCH_HDR"
 }
 
-probe root "/" 200
-probe login "/login" 200
-probe entry-js "/assets/$ENTRY_JS" 200
-probe login-js "/assets/$LOGIN_JS" 200
-probe css "/assets/$CSS_FILE" 200
-probe robots "/robots.txt" 200
-probe favicon "/favicon.ico" 200
-probe shell-spoof "/" 200 -H 'X-TSS_SHELL: true'
+probe root "/" 200 shell
+probe login "/login" 200 login
+probe login-trailing-slash "/login/" 200 login -L
+probe entry-js "/assets/$ENTRY_JS" 200 any
+probe login-js "/assets/$LOGIN_JS" 200 any
+probe css "/assets/$CSS_FILE" 200 any
+probe robots "/robots.txt" 200 any
+probe favicon "/favicon.ico" 200 any
+probe shell-spoof "/" 200 shell -H 'X-TSS_SHELL: true'
+probe login-shell-spoof "/login" 200 login -H 'X-TSS_SHELL: true'
 
 FN_ID=$(grep -rhoE '`[0-9a-f]{64}`' "$ASSETS_DIR"/*.js | sort -u | head -1 | tr -d '`')
 if [ -z "$FN_ID" ]; then
@@ -96,24 +143,23 @@ else
     # ping_probe <label> <origin> <expected-status> <expected-echo: 0|1> [extra curl args...]
     local label="$1" origin="$2" expected="$3" expected_echo="$4"
     shift 4
-    local body hdr status echo_seen xrobots
-    body=$(mktemp)
-    hdr=$(mktemp)
-    status=$(curl -s -o "$body" -D "$hdr" -w '%{http_code}' -X POST \
-      -H "Origin: $origin" -H 'Content-Type: application/json' \
+    local echo_seen=0
+    do_fetch -X POST -H "Origin: $origin" -H 'Content-Type: application/json' \
       -H 'x-tsr-serverFn: true' "$@" --data "$PING_BODY" \
-      "$BASE/_serverFn/$FN_ID")
-    echo_seen=0
-    if grep -aq '"phase1-ping"' "$body" && grep -aq '"echo"' "$body"; then
+      "$BASE/_serverFn/$FN_ID"
+    if grep -aq '"phase1-ping"' "$FETCH_BODY" && grep -aq '"echo"' "$FETCH_BODY"; then
       echo_seen=1
     fi
-    xrobots=$(grep -i '^x-robots-tag:' "$hdr" | head -1 | tr -d '\r' | cut -d' ' -f2-)
-    echo "PROBE label=$label path=/_serverFn/$FN_ID status=$status expected=$expected echo=$echo_seen expectedEcho=$expected_echo xRobots=${xrobots:-none} body: $(head -c 120 "$body")"
-    if [ "$status" != "$expected" ] || [ "$echo_seen" != "$expected_echo" ]; then
-      echo "FAIL label=$label status=$status/$expected echo=$echo_seen/$expected_echo"
+    echo "PROBE label=$label path=/_serverFn/$FN_ID status=$FETCH_STATUS expected=$expected echo=$echo_seen expectedEcho=$expected_echo xRobots=${FETCH_XROBOTS:-none} body: $(head -c 120 "$FETCH_BODY")"
+    if [ "$FETCH_STATUS" != "$expected" ] || [ "$echo_seen" != "$expected_echo" ]; then
+      echo "FAIL label=$label status=$FETCH_STATUS/$expected echo=$echo_seen/$expected_echo"
       FAILURES=$((FAILURES + 1))
     fi
-    rm -f "$body" "$hdr"
+    if [ -z "$FETCH_XROBOTS" ]; then
+      echo "FAIL label=$label missing X-Robots-Tag"
+      FAILURES=$((FAILURES + 1))
+    fi
+    rm -f "$FETCH_BODY" "$FETCH_HDR"
   }
 
   ping_probe ping-same-origin "$BASE" 200 1
