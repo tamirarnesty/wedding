@@ -4,12 +4,16 @@ import {
   Scripts,
   createRootRoute,
 } from "@tanstack/react-router"
-
 import appCss from "../styles.css?url"
+import { m } from "@/paraglide/messages.js"
+import { getLocale, getTextDirection } from "@/lib/i18n"
+import { LanguageToggle } from "@/components/site/language-toggle"
 
 const RootDocument = ({ children }: { children: React.ReactNode }) => {
+  const locale = getLocale()
+
   return (
-    <html lang="en">
+    <html lang={locale} dir={getTextDirection(locale)}>
       <head>
         <HeadContent />
       </head>
@@ -23,7 +27,8 @@ const RootDocument = ({ children }: { children: React.ReactNode }) => {
 
 const RootComponent = () => {
   return (
-    <main className="container mx-auto p-4 pt-16">
+    <main className="mx-auto max-w-2xl p-4 pt-16">
+      <LanguageToggle />
       <Outlet />
     </main>
   )
@@ -45,7 +50,7 @@ export const Route = createRootRoute({
         content: "noindex, nofollow",
       },
       {
-        title: "Wedding",
+        title: m.site_title(),
       },
     ],
     links: [
@@ -57,8 +62,8 @@ export const Route = createRootRoute({
   }),
   notFoundComponent: () => (
     <>
-      <h1>404</h1>
-      <p className="text-pretty">The requested page could not be found.</p>
+      <h1>{m.not_found_heading()}</h1>
+      <p className="text-pretty">{m.not_found_body()}</p>
     </>
   ),
   shellComponent: RootDocument,

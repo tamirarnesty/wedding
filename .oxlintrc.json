@@ -31,6 +31,7 @@
     "node_modules/**",
     "src/routeTree.gen.ts",
     "src/**/*.generated.ts",
+    "src/paraglide/**",
     "worker-configuration.d.ts"
   ],
   "rules": {
