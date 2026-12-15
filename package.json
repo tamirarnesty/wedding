@@ -6,19 +6,18 @@
   "scripts": {
     "dev": "vite dev --port 3000",
     "generate-routes": "tsr generate",
-    "build": "vite build",
+    "build": "vite build && node scripts/generate-login-assets.mjs && vite build && node scripts/generate-login-assets.mjs --check",
     "preview": "vite preview",
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx}\"",
     "check": "prettier --check \"**/*.{ts,tsx,js,jsx}\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "cf-typegen": "wrangler types"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
     "@tailwindcss/vite": "^4",
-    "@tanstack/react-devtools": "latest",
     "@tanstack/react-router": "latest",
-    "@tanstack/react-router-devtools": "latest",
     "@tanstack/react-start": "latest",
     "@ui-sdk/core": "^0.1.0-beta.25",
     "@ui-sdk/react": "^0.1.0-beta.25",
@@ -32,7 +31,7 @@
     "tw-animate-css": "^1.4.0"
   },
   "devDependencies": {
-    "@tanstack/devtools-vite": "latest",
+    "@cloudflare/vite-plugin": "^2.0.3",
     "@tanstack/eslint-config": "latest",
     "@tanstack/intent": "^0.5.7",
     "@tanstack/router-cli": "^1.167.45",
@@ -44,7 +43,8 @@
     "prettier": "^3.10.1",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "typescript": "^6.0.2",
-    "vite": "^8"
+    "vite": "^8",
+    "wrangler": "^4.173.1"
   },
   "intent": {
     "skills": [

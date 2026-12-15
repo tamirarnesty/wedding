@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wedding",
+  "compatibility_date": "2025-09-02",
+  "compatibility_flags": ["nodejs_compat"],
+  // Source intent only. @cloudflare/vite-plugin 2.x reads
+  // cloudflare.config.ts for Vite dev/build/preview and generates the
+  // deployable bundle + assets under
+  // .cloudflare/output/v1/workers/default/. Wrangler cannot bundle
+  // src/worker.ts standalone (TanStack virtual modules only resolve
+  // inside the Vite build), so this file does not deploy the app.
+  // The deployable unit is wrangler.deploy.jsonc against a fresh
+  // pnpm build (DG1-proven shape; production deploy is Phase 7).
+  "main": "./src/worker.ts",
+  "assets": {
+    "directory": "./.cloudflare/output/v1/workers/default/assets",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  }
+}
