@@ -1,0 +1,18 @@
+{
+  // Generated and vendored trees are not scanned: they are build
+  // output or third-party assets, mirroring .oxlintrc.json ignores.
+  "ignore": {
+    "files": [
+      ".agents/**",
+      ".cloudflare/**",
+      ".tanstack/**",
+      ".wrangler/**",
+      "dist/**",
+      ".output/**",
+      "node_modules/**",
+      "src/routeTree.gen.ts",
+      "src/**/*.generated.ts",
+      "worker-configuration.d.ts"
+    ]
+  }
+}

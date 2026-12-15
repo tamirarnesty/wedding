@@ -14,5 +14,5 @@
   "version": 1,
   "framework": "react",
   "bundler": "vite",
-  "chosenAddOns": ["eslint"]
+  "chosenAddOns": []
 }

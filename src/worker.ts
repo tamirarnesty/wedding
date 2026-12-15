@@ -7,11 +7,7 @@ import serverEntry from "@tanstack/react-start/server-entry"
 //
 // There is no session gate yet: real password auth is Phase 3.
 const ASSET_PREFIXES = ["/assets/", "/photos/"]
-const ASSET_FILES = new Set([
-  "/_shell.html",
-  "/favicon.ico",
-  "/robots.txt",
-])
+const ASSET_FILES = new Set(["/_shell.html", "/favicon.ico", "/robots.txt"])
 
 const fetchWithNoindex = async (request: Request, env: Env) => {
   const { pathname } = new URL(request.url)
@@ -25,10 +21,7 @@ const fetchWithNoindex = async (request: Request, env: Env) => {
   const response = new Response(res.body, res)
   response.headers.set("X-Robots-Tag", "noindex, nofollow")
   if (pathname.startsWith("/assets/")) {
-    response.headers.set(
-      "Cache-Control",
-      "public, max-age=31536000, immutable",
-    )
+    response.headers.set("Cache-Control", "public, max-age=31536000, immutable")
   }
   return response
 }
