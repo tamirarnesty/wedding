@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Link, createFileRoute } from "@tanstack/react-router"
+import { Button } from "@/components/ui/button"
 import { pingServer } from "@/lib/ping.functions"
 
 const App = () => {
@@ -18,13 +19,9 @@ const App = () => {
         <Link to="/login">Log in</Link>
       </p>
       <p>
-        <button
-          type="button"
-          className="rounded border px-3 py-1"
-          onClick={onPing}
-        >
+        <Button type="button" onClick={onPing}>
           Ping server
-        </button>
+        </Button>
       </p>
       {pingResult ? <p>{pingResult}</p> : null}
     </main>

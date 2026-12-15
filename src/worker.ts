@@ -18,7 +18,6 @@ const ASSET_FILES = new Set([
   "/_shell.html",
   "/favicon.ico",
   "/robots.txt",
-  "/manifest.json",
 ])
 
 const fetchWithNoindex = async (request: Request, env: Env) => {
