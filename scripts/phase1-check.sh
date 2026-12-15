@@ -112,22 +112,37 @@ FETCH_BODY=""
 FETCH_HDR=""
 FETCH_STATUS=""
 FETCH_XROBOTS=""
+FETCH_CACHE=""
 
 do_fetch() {
-  # do_fetch [curl args...] ; sets FETCH_BODY FETCH_HDR FETCH_STATUS FETCH_XROBOTS
+  # do_fetch [curl args...] ; sets FETCH_BODY FETCH_HDR FETCH_STATUS FETCH_XROBOTS FETCH_CACHE
   FETCH_BODY=$(mktemp)
   FETCH_HDR=$(mktemp)
   FETCH_STATUS=$(curl -s --max-time 15 -o "$FETCH_BODY" -D "$FETCH_HDR" -w '%{http_code}' "$@")
   FETCH_XROBOTS=$(grep -i '^x-robots-tag:' "$FETCH_HDR" | head -1 | tr -d '\r' | cut -d' ' -f2-)
+  FETCH_CACHE=$(grep -i '^cache-control:' "$FETCH_HDR" | head -1 | tr -d '\r' | cut -d' ' -f2-)
+}
+
+check_xrobots() {
+  # The worker sets exactly "noindex, nofollow" on every response
+  # (src/worker.ts); any other value, or none, fails the gate.
+  local label="$1" got
+  got=$(printf '%s' "$FETCH_XROBOTS" | tr 'A-Z' 'a-z' | sed 's/[[:space:]]*$//')
+  if [ "$got" != "noindex, nofollow" ]; then
+    echo "FAIL label=$label X-Robots-Tag=${FETCH_XROBOTS:-missing} expected=noindex, nofollow"
+    FAILURES=$((FAILURES + 1))
+  fi
 }
 
 probe() {
-  # probe <label> <path> <expected-status> <content: shell|login|any> [extra curl args...]
+  # probe <label> <path> <expected-status> <content: shell|login|js|css|any> [extra curl args...]
   local label="$1" path="$2" expected="$3" content="$4"
   shift 4
-  local ctype shell login placeholder markers title robots_meta
+  local ctype ctype_lc cache_lc shell login placeholder markers title robots_meta
   do_fetch "$@" "$BASE$path"
   ctype=$(grep -i '^content-type:' "$FETCH_HDR" | head -1 | tr -d '\r' | cut -d' ' -f2-)
+  ctype_lc=$(printf '%s' "$ctype" | tr 'A-Z' 'a-z')
+  cache_lc=$(printf '%s' "$FETCH_CACHE" | tr 'A-Z' 'a-z')
   markers=$(grep -aoE 'Invitation details coming soon|Login stub|Project ready|<title>Wedding</title>|<meta name="robots" content="noindex, nofollow"/>' "$FETCH_BODY" | sort -u)
   shell=0; login=0; placeholder=0; title=0; robots_meta=0
   case "$markers" in *"Invitation details coming soon"*) shell=1 ;; esac
@@ -135,15 +150,24 @@ probe() {
   case "$markers" in *"Project ready"*) placeholder=1 ;; esac
   case "$markers" in *'<title>Wedding</title>'*) title=1 ;; esac
   case "$markers" in *'<meta name="robots" content="noindex, nofollow"/>'*) robots_meta=1 ;; esac
-  echo "PROBE label=$label path=$path status=$FETCH_STATUS expected=$expected content=$content shellCopy=$shell loginStub=$login placeholder=$placeholder title=$title robotsMeta=$robots_meta contentType=${ctype:-none} xRobots=${FETCH_XROBOTS:-none}"
+  echo "PROBE label=$label path=$path status=$FETCH_STATUS expected=$expected content=$content shellCopy=$shell loginStub=$login placeholder=$placeholder title=$title robotsMeta=$robots_meta contentType=${ctype:-none} xRobots=${FETCH_XROBOTS:-none} cacheControl=${FETCH_CACHE:-none}"
   if [ "$FETCH_STATUS" != "$expected" ]; then
     echo "FAIL label=$label status=$FETCH_STATUS expected=$expected"
     FAILURES=$((FAILURES + 1))
   fi
-  if [ -z "$FETCH_XROBOTS" ]; then
-    echo "FAIL label=$label missing X-Robots-Tag"
-    FAILURES=$((FAILURES + 1))
-  fi
+  check_xrobots "$label"
+  case "$path" in
+    /assets/*)
+      case "$cache_lc" in
+        *"immutable"*) ;;
+        *) echo "FAIL label=$label Cache-Control=${FETCH_CACHE:-missing} missing immutable"; FAILURES=$((FAILURES + 1)) ;;
+      esac
+      case "$cache_lc" in
+        *"max-age=31536000"*) ;;
+        *) echo "FAIL label=$label Cache-Control=${FETCH_CACHE:-missing} missing max-age=31536000"; FAILURES=$((FAILURES + 1)) ;;
+      esac
+      ;;
+  esac
   case "$content" in
     shell)
       if [ "$shell" != "1" ]; then
@@ -158,6 +182,28 @@ probe() {
       fi
       if [ "$shell" = "1" ]; then
         echo "FAIL label=$label returned home shell copy"
+        FAILURES=$((FAILURES + 1))
+      fi
+      ;;
+    # js/css bodies must not be the HTML shell (shell copy + title,
+    # text/html). Login marker not asserted: login-*.js contains it legitimately.
+    js)
+      case "$ctype_lc" in
+        *javascript*) ;;
+        *) echo "FAIL label=$label contentType=${ctype:-none} missing javascript"; FAILURES=$((FAILURES + 1)) ;;
+      esac
+      if [ "$shell" = "1" ] || [ "$title" = "1" ]; then
+        echo "FAIL label=$label returned HTML shell instead of JS asset"
+        FAILURES=$((FAILURES + 1))
+      fi
+      ;;
+    css)
+      case "$ctype_lc" in
+        *css*) ;;
+        *) echo "FAIL label=$label contentType=${ctype:-none} missing css"; FAILURES=$((FAILURES + 1)) ;;
+      esac
+      if [ "$shell" = "1" ] || [ "$title" = "1" ]; then
+        echo "FAIL label=$label returned HTML shell instead of CSS asset"
         FAILURES=$((FAILURES + 1))
       fi
       ;;
@@ -176,9 +222,9 @@ probe() {
 probe root "/" 200 shell
 probe login "/login" 200 login
 probe login-trailing-slash "/login/" 200 login -L
-probe entry-js "$ENTRY_JS" 200 any
-probe login-js "$LOGIN_JS" 200 any
-probe css "$CSS_FILE" 200 any
+probe entry-js "$ENTRY_JS" 200 js
+probe login-js "$LOGIN_JS" 200 js
+probe css "$CSS_FILE" 200 css
 probe robots "/robots.txt" 200 any
 probe favicon "/favicon.ico" 200 any
 probe shell-spoof "/" 200 shell -H 'X-TSS_SHELL: true'
@@ -208,10 +254,7 @@ else
       echo "FAIL label=$label status=$FETCH_STATUS/$expected echo=$echo_seen/$expected_echo"
       FAILURES=$((FAILURES + 1))
     fi
-    if [ -z "$FETCH_XROBOTS" ]; then
-      echo "FAIL label=$label missing X-Robots-Tag"
-      FAILURES=$((FAILURES + 1))
-    fi
+    check_xrobots "$label"
     rm -f "$FETCH_BODY" "$FETCH_HDR"
   }
 
