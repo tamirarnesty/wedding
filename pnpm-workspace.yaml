@@ -1,6 +1,7 @@
 minimumReleaseAgeExclude:
   - '@fontsource-variable/inter@5.3.2'
   - lucide-react@1.91.0
+  - outtrue@1.1.0
 permissions:
   '@tanstack/react-router':
     skills: [react-router, router-query]

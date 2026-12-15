@@ -58,7 +58,7 @@ export const Route = createRootRoute({
   notFoundComponent: () => (
     <>
       <h1>404</h1>
-      <p>The requested page could not be found.</p>
+      <p className="text-pretty">The requested page could not be found.</p>
     </>
   ),
   shellComponent: RootDocument,

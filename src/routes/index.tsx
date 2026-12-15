@@ -14,7 +14,7 @@ const App = () => {
   return (
     <>
       <h1>Wedding</h1>
-      <p>Invitation details coming soon.</p>
+      <p className="text-pretty">Invitation details coming soon.</p>
       <p>
         <Link to="/login">Log in</Link>
       </p>

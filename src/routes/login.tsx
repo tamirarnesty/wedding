@@ -4,7 +4,9 @@ const LoginStub = () => {
   return (
     <>
       <h1>Login stub</h1>
-      <p>Stub route only. The password gate arrives in a later phase.</p>
+      <p className="text-pretty">
+        Stub route only. The password gate arrives in a later phase.
+      </p>
     </>
   )
 }
