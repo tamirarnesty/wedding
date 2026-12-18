@@ -12,6 +12,10 @@ dist-ssr
 .vinxi
 __unconfig*
 todos.json
+test-results
 
 # typescript
 *.tsbuildinfo
+
+project.inlang/cache
+src/paraglide

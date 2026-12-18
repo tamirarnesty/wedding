@@ -12,12 +12,14 @@
     "react-doctor": "react-doctor",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx}\"",
     "check": "prettier --check \"**/*.{ts,tsx,js,jsx}\"",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide && tsc --noEmit",
+    "test:e2e": "playwright test",
     "cf-typegen": "wrangler types",
     "prepare": "husky"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
+    "@inlang/paraglide-js": "^3.5.1",
     "@tailwindcss/vite": "^4",
     "@tanstack/react-router": "latest",
     "@tanstack/react-start": "latest",
@@ -35,6 +37,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.3",
     "@interfere/landmines": "^0.4.0",
+    "@playwright/test": "^1.66.0",
     "@tanstack/intent": "^0.5.7",
     "@tanstack/router-cli": "^1.167.45",
     "@types/node": "^22",

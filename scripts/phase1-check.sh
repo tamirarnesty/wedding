@@ -35,78 +35,8 @@ SERVER_LOG="/tmp/wedding-phase1-server.log"
 FAILURES=0
 SERVER_PID=""
 
-# Print descendants of $1 (deepest first), one PID per line.
-collect_descendants() {
-  local parent="$1" child
-  for child in $(pgrep -P "$parent" 2>/dev/null); do
-    collect_descendants "$child"
-    echo "$child"
-  done
-}
-
-cleanup() {
-  if [ -n "$SERVER_PID" ]; then
-    local descendants pid survivors=""
-    descendants=$(collect_descendants "$SERVER_PID")
-    # Stop only this run's launcher group/tree. Never pattern-kill:
-    # a command-line pattern would also match servers from other runs.
-    if [ "$(ps -o pgid= -p "$SERVER_PID" 2>/dev/null | tr -d ' ')" = "$SERVER_PID" ]; then
-      kill -TERM -- "-$SERVER_PID" 2>/dev/null || kill "$SERVER_PID" 2>/dev/null
-    else
-      kill "$SERVER_PID" 2>/dev/null
-    fi
-    wait "$SERVER_PID" 2>/dev/null
-    for pid in $descendants; do
-      kill "$pid" 2>/dev/null
-    done
-    for _ in $(seq 1 20); do
-      survivors=""
-      for pid in $descendants; do
-        kill -0 "$pid" 2>/dev/null && survivors="$survivors $pid"
-      done
-      [ -z "$survivors" ] && break
-      sleep 0.1
-    done
-    for pid in $survivors; do
-      kill -9 "$pid" 2>/dev/null
-    done
-    SERVER_PID=""
-  fi
-}
-trap cleanup EXIT
-
-# Refuse to test a server this run did not start: anything already
-# answering on the port (any HTTP response) invalidates the gate.
-if curl -s --max-time 5 -o /dev/null "$BASE/robots.txt" 2>/dev/null; then
-  echo "FAIL port $PORT already answers at $BASE before launch; refusing to probe another server"
-  exit 1
-fi
-
-set -m
-pnpm exec wrangler dev --config wrangler.deploy.jsonc --port "$PORT" --ip "$HOST" >"$SERVER_LOG" 2>&1 </dev/null &
-SERVER_PID=$!
-
-READY=0
-ready_code=""
-for _ in $(seq 1 300); do
-  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-    echo "SERVER FAIL launcher pid $SERVER_PID died during startup; see $SERVER_LOG"
-    cat "$SERVER_LOG"
-    exit 1
-  fi
-  ready_code=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "$BASE/robots.txt" 2>/dev/null) || ready_code=""
-  if [ "$ready_code" = "200" ]; then
-    READY=1
-    break
-  fi
-  sleep 0.2
-done
-if [ "$READY" != "1" ]; then
-  echo "SERVER FAIL no response on $BASE; see $SERVER_LOG"
-  cat "$SERVER_LOG"
-  exit 1
-fi
-echo "server PASS base=$BASE"
+source "$ROOT/scripts/lib/check-server.sh"
+start_check_server "$SERVER_LOG"
 
 FETCH_BODY=""
 FETCH_HDR=""
@@ -230,38 +160,6 @@ probe favicon "/favicon.ico" 200 any
 probe shell-spoof "/" 200 shell -H 'X-TSS_SHELL: true'
 probe login-shell-spoof "/login" 200 login -H 'X-TSS_SHELL: true'
 
-FN_ID=$(grep -rhoE '`[0-9a-f]{64}`' "$ASSETS_DIR"/*.js | sort -u | head -1 | tr -d '`')
-if [ -z "$FN_ID" ]; then
-  echo "FAIL could not extract serverFn id from built assets"
-  FAILURES=$((FAILURES + 1))
-else
-  echo "serverFn id=$FN_ID"
-  PING_BODY='{"t":{"t":10,"i":0,"p":{"k":["data"],"v":[{"t":10,"i":1,"p":{"k":["message"],"v":[{"t":1,"s":"phase1-ping"}]},"o":0}]},"o":0},"f":127,"m":[]}'
-
-  ping_probe() {
-    # ping_probe <label> <origin> <expected-status> <expected-echo: 0|1> [extra curl args...]
-    local label="$1" origin="$2" expected="$3" expected_echo="$4"
-    shift 4
-    local echo_seen=0
-    do_fetch -X POST -H "Origin: $origin" -H 'Content-Type: application/json' \
-      -H 'x-tsr-serverFn: true' "$@" --data "$PING_BODY" \
-      "$BASE/_serverFn/$FN_ID"
-    if grep -aq '"phase1-ping"' "$FETCH_BODY" && grep -aq '"echo"' "$FETCH_BODY"; then
-      echo_seen=1
-    fi
-    echo "PROBE label=$label path=/_serverFn/$FN_ID status=$FETCH_STATUS expected=$expected echo=$echo_seen expectedEcho=$expected_echo xRobots=${FETCH_XROBOTS:-none} body: $(head -c 120 "$FETCH_BODY")"
-    if [ "$FETCH_STATUS" != "$expected" ] || [ "$echo_seen" != "$expected_echo" ]; then
-      echo "FAIL label=$label status=$FETCH_STATUS/$expected echo=$echo_seen/$expected_echo"
-      FAILURES=$((FAILURES + 1))
-    fi
-    check_xrobots "$label"
-    rm -f "$FETCH_BODY" "$FETCH_HDR"
-  }
-
-  ping_probe ping-same-origin "$BASE" 200 1
-  ping_probe ping-cross-origin "https://evil.example" 403 0 -H 'Sec-Fetch-Site: cross-site'
-  ping_probe ping-cross-origin-origin-only "https://evil.example" 403 0
-fi
 
 cleanup
 trap - EXIT

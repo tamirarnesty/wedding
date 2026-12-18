@@ -1,30 +1,17 @@
-import { useState } from "react"
 import { Link, createFileRoute } from "@tanstack/react-router"
-import { Button } from "@/components/ui/button"
-import { pingServer } from "@/lib/ping.functions"
+import { InvitationSections } from "@/components/site/invitation-sections"
+import { RsvpDraftForm } from "@/components/site/rsvp-draft-form"
+import { m } from "@/paraglide/messages.js"
 
 const App = () => {
-  const [pingResult, setPingResult] = useState("")
-
-  const onPing = async () => {
-    const result = await pingServer({ data: { message: "phase1-ping" } })
-    setPingResult(JSON.stringify(result))
-  }
-
   return (
-    <>
-      <h1>Wedding</h1>
-      <p className="text-pretty">Invitation details coming soon.</p>
+    <div className="flex flex-col gap-8">
+      <InvitationSections />
+      <RsvpDraftForm />
       <p>
-        <Link to="/login">Log in</Link>
+        <Link to="/login">{m.nav_login()}</Link>
       </p>
-      <p>
-        <Button type="button" onClick={onPing}>
-          Ping server
-        </Button>
-      </p>
-      {pingResult ? <p>{pingResult}</p> : null}
-    </>
+    </div>
   )
 }
 

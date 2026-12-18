@@ -4,4 +4,5 @@ yarn.lock
 # Generated files are formatted by their generators, not Prettier.
 src/routeTree.gen.ts
 src/login-assets.generated.ts
+src/paraglide
 worker-configuration.d.ts

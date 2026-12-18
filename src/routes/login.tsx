@@ -1,12 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router"
+import { m } from "@/paraglide/messages.js"
 
 const LoginStub = () => {
   return (
     <>
-      <h1>Login stub</h1>
-      <p className="text-pretty">
-        Stub route only. The password gate arrives in a later phase.
-      </p>
+      <h1>{m.login_heading()}</h1>
+      <p className="text-pretty">{m.login_body()}</p>
     </>
   )
 }
