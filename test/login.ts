@@ -1,6 +1,36 @@
+import { readFileSync } from "node:fs"
 import type { Page } from "@playwright/test"
 
-const password = "secret"
+const unquoteDotenvValue = (raw: string) => {
+  const trimmed = raw.trimEnd()
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1)
+  }
+  const comment = trimmed.search(/\s+#/)
+  return comment === -1 ? trimmed : trimmed.slice(0, comment)
+}
+
+const configuredPassword = () => {
+  if (process.env.SITE_PASSWORD) {
+    return process.env.SITE_PASSWORD
+  }
+  try {
+    const line = readFileSync(".dev.vars", "utf8")
+      .split("\n")
+      .find((row) => row.startsWith("SITE_PASSWORD="))
+    if (!line) {
+      return "secret"
+    }
+    return unquoteDotenvValue(line.slice("SITE_PASSWORD=".length)) || "secret"
+  } catch {
+    return "secret"
+  }
+}
+
+const password = configuredPassword()
 
 const login = async (page: Page) => {
   await page.goto("/login")

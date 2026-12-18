@@ -1,17 +1,38 @@
 # Mint a __Host-session cookie against $BASE. Callers set SITE_PASSWORD
 # (from .dev.vars) before sourcing. Sets SESSION_COOKIE.
 
+unquote_dotenv_value() {
+  local value="$1"
+  case "$value" in
+    \"*\") value="${value:1:-1}" ;;
+    \'*\') value="${value:1:-1}" ;;
+    *) value="${value%%[[:space:]]#*}" ;;
+  esac
+  printf '%s' "$value"
+}
+
 load_site_password() {
   if [ -n "${SITE_PASSWORD:-}" ]; then
     return 0
   fi
   if [ -f "$ROOT/.dev.vars" ]; then
     SITE_PASSWORD=$(grep -E '^SITE_PASSWORD=' "$ROOT/.dev.vars" | head -1 | cut -d= -f2-)
+    SITE_PASSWORD=$(unquote_dotenv_value "$SITE_PASSWORD")
   fi
   if [ -z "${SITE_PASSWORD:-}" ]; then
     echo "FAIL SITE_PASSWORD is required after the gate; copy .dev.vars.example to .dev.vars"
     exit 1
   fi
+}
+
+login_json() {
+  local password="$1"
+  local token="$2"
+  local mode="${3:-}"
+  node --input-type=module -e '
+    const password = process.argv[1] + (process.argv[3] === "nul" ? "\0" : "")
+    process.stdout.write(JSON.stringify({ password, token: process.argv[2] }))
+  ' "$password" "$token" "$mode"
 }
 
 mint_session() {
@@ -24,7 +45,7 @@ mint_session() {
     -H "Origin: $BASE" \
     -H "Content-Type: application/json" \
     -H "CF-Connecting-IP: 10.0.0.1" \
-    --data '{"password":"'"$SITE_PASSWORD"'","token":"XXXX.DUMMY.TOKEN.XXXX"}' \
+    --data "$(login_json "$SITE_PASSWORD" "XXXX.DUMMY.TOKEN.XXXX")" \
     "$BASE/login")
   SESSION_COOKIE=$(grep -i '^set-cookie:' "$hdr" | grep -oE '__Host-session=[^;]+' | head -1)
   if [ "$status" != "200" ] || [ -z "$SESSION_COOKIE" ]; then

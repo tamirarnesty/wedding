@@ -18,6 +18,9 @@ const digestPassword = async (value: string) =>
   new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)))
 
 export const passwordsMatch = async (candidate: string, secret: string) => {
+  if (candidate.length === 0 || secret.length === 0) {
+    return false
+  }
   const [left, right] = await Promise.all([
     digestPassword(candidate),
     digestPassword(secret),

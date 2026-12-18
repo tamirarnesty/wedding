@@ -147,10 +147,27 @@ fi
 check_xrobots "login-trailing-slash"
 rm -f "$FETCH_BODY" "$FETCH_HDR"
 
+do_fetch "$BASE$LOGIN_JS"
+echo "PROBE label=login-js path=$LOGIN_JS status=$FETCH_STATUS cache=${FETCH_CACHE:-none}"
+if [ "$FETCH_STATUS" != "200" ]; then
+  echo "FAIL label=login-js status=$FETCH_STATUS expected=200"
+  FAILURES=$((FAILURES + 1))
+fi
+if [ "$FETCH_CACHE" != "public, max-age=31536000, immutable" ]; then
+  echo "FAIL label=login-js Cache-Control=${FETCH_CACHE:-missing} expected=public, max-age=31536000, immutable"
+  FAILURES=$((FAILURES + 1))
+fi
+check_xrobots "login-js"
+rm -f "$FETCH_BODY" "$FETCH_HDR"
+
 do_fetch "$BASE$ROUTES_JS"
-echo "PROBE label=routes-js path=$ROUTES_JS status=$FETCH_STATUS expected=401"
+echo "PROBE label=routes-js path=$ROUTES_JS status=$FETCH_STATUS expected=401 cache=${FETCH_CACHE:-none}"
 if [ "$FETCH_STATUS" != "401" ]; then
   echo "FAIL label=routes-js status=$FETCH_STATUS expected=401"
+  FAILURES=$((FAILURES + 1))
+fi
+if [ "$FETCH_CACHE" != "no-store" ]; then
+  echo "FAIL label=routes-js Cache-Control=${FETCH_CACHE:-missing} expected=no-store"
   FAILURES=$((FAILURES + 1))
 fi
 check_xrobots "routes-js"
@@ -179,8 +196,13 @@ check_xrobots "authed-root"
 rm -f "$FETCH_BODY" "$FETCH_HDR"
 
 do_fetch -H "Cookie: $SESSION_COOKIE" "$BASE$ROUTES_JS"
+echo "PROBE label=authed-routes-js status=$FETCH_STATUS cache=${FETCH_CACHE:-none}"
 if [ "$FETCH_STATUS" != "200" ]; then
   echo "FAIL label=authed-routes-js status=$FETCH_STATUS expected=200"
+  FAILURES=$((FAILURES + 1))
+fi
+if [ "$FETCH_CACHE" != "no-store" ]; then
+  echo "FAIL label=authed-routes-js Cache-Control=${FETCH_CACHE:-missing} expected=no-store"
   FAILURES=$((FAILURES + 1))
 fi
 rm -f "$FETCH_BODY" "$FETCH_HDR"
@@ -199,19 +221,19 @@ if [ "$FETCH_STATUS" != "302" ] || [ "$FETCH_LOCATION" != "/login" ]; then
 fi
 rm -f "$FETCH_BODY" "$FETCH_HDR"
 
-NUL_BODY=$(printf '{"password":"%s\\u0000","token":"XXXX.DUMMY.TOKEN.XXXX"}' "$SITE_PASSWORD")
 do_fetch -X POST \
   -H "Origin: $BASE" \
   -H "Content-Type: application/json" \
   -H "CF-Connecting-IP: 10.0.0.1" \
-  --data "$NUL_BODY" \
+  --data "$(login_json "$SITE_PASSWORD" "XXXX.DUMMY.TOKEN.XXXX" nul)" \
   "$BASE/login"
+echo "PROBE label=trailing-nul status=$FETCH_STATUS"
 if grep -qi '^set-cookie:.*__Host-session=' "$FETCH_HDR"; then
   echo "FAIL label=trailing-nul set a session cookie"
   FAILURES=$((FAILURES + 1))
 fi
-if [ "$FETCH_STATUS" = "200" ]; then
-  echo "FAIL label=trailing-nul status=200 expected failure"
+if [ "$FETCH_STATUS" != "401" ]; then
+  echo "FAIL label=trailing-nul status=$FETCH_STATUS expected=401"
   FAILURES=$((FAILURES + 1))
 fi
 rm -f "$FETCH_BODY" "$FETCH_HDR"
@@ -220,10 +242,32 @@ do_fetch -X POST \
   -H "Origin: $BASE" \
   -H "Content-Type: application/json" \
   -H "CF-Connecting-IP: 10.0.0.1" \
-  --data '{"password":"'"$SITE_PASSWORD"'","token":""}' \
+  --data "$(login_json "$SITE_PASSWORD" "")" \
   "$BASE/login"
+echo "PROBE label=empty-turnstile status=$FETCH_STATUS"
 if grep -qi '^set-cookie:.*__Host-session=' "$FETCH_HDR"; then
   echo "FAIL label=empty-turnstile set a session cookie"
+  FAILURES=$((FAILURES + 1))
+fi
+if [ "$FETCH_STATUS" != "401" ]; then
+  echo "FAIL label=empty-turnstile status=$FETCH_STATUS expected=401"
+  FAILURES=$((FAILURES + 1))
+fi
+rm -f "$FETCH_BODY" "$FETCH_HDR"
+
+do_fetch -X POST \
+  -H "Origin: $BASE" \
+  -H "Content-Type: application/json" \
+  -H "CF-Connecting-IP: 10.0.0.1" \
+  --data "$(login_json "" "XXXX.DUMMY.TOKEN.XXXX")" \
+  "$BASE/login"
+echo "PROBE label=empty-password status=$FETCH_STATUS"
+if grep -qi '^set-cookie:.*__Host-session=' "$FETCH_HDR"; then
+  echo "FAIL label=empty-password set a session cookie"
+  FAILURES=$((FAILURES + 1))
+fi
+if [ "$FETCH_STATUS" != "401" ]; then
+  echo "FAIL label=empty-password status=$FETCH_STATUS expected=401"
   FAILURES=$((FAILURES + 1))
 fi
 rm -f "$FETCH_BODY" "$FETCH_HDR"
@@ -234,24 +278,37 @@ while [ "$WRONG" -lt 5 ]; do
     -H "Origin: $BASE" \
     -H "Content-Type: application/json" \
     -H "CF-Connecting-IP: 10.0.0.2" \
-    --data '{"password":"wrong-password","token":"XXXX.DUMMY.TOKEN.XXXX"}' \
+    --data "$(login_json "wrong-password" "XXXX.DUMMY.TOKEN.XXXX")" \
     "$BASE/login"
   WRONG=$((WRONG + 1))
+  echo "PROBE label=lockout-wrong-$WRONG status=$FETCH_STATUS"
+  if [ "$FETCH_STATUS" != "401" ]; then
+    echo "FAIL label=lockout-wrong-$WRONG status=$FETCH_STATUS expected=401"
+    FAILURES=$((FAILURES + 1))
+  fi
+  if [ "$WRONG" -eq 5 ] && ! grep -q '"locked":true' "$FETCH_BODY"; then
+    echo "FAIL label=lockout-wrong-5 missing locked:true"
+    FAILURES=$((FAILURES + 1))
+  fi
   rm -f "$FETCH_BODY" "$FETCH_HDR"
 done
 do_fetch -X POST \
   -H "Origin: $BASE" \
   -H "Content-Type: application/json" \
   -H "CF-Connecting-IP: 10.0.0.2" \
-  --data '{"password":"'"$SITE_PASSWORD"'","token":"XXXX.DUMMY.TOKEN.XXXX"}' \
+  --data "$(login_json "$SITE_PASSWORD" "XXXX.DUMMY.TOKEN.XXXX")" \
   "$BASE/login"
 echo "PROBE label=lockout-correct status=$FETCH_STATUS"
 if grep -qi '^set-cookie:.*__Host-session=' "$FETCH_HDR"; then
   echo "FAIL label=lockout-correct set a session cookie while locked"
   FAILURES=$((FAILURES + 1))
 fi
-if [ "$FETCH_STATUS" = "200" ]; then
-  echo "FAIL label=lockout-correct status=200 expected failure"
+if [ "$FETCH_STATUS" != "401" ]; then
+  echo "FAIL label=lockout-correct status=$FETCH_STATUS expected=401"
+  FAILURES=$((FAILURES + 1))
+fi
+if ! grep -q '"locked":true' "$FETCH_BODY"; then
+  echo "FAIL label=lockout-correct missing locked:true"
   FAILURES=$((FAILURES + 1))
 fi
 rm -f "$FETCH_BODY" "$FETCH_HDR"
@@ -260,7 +317,7 @@ do_fetch -X POST \
   -H "Origin: $BASE" \
   -H "Content-Type: application/json" \
   -H "CF-Connecting-IP: 10.0.0.3" \
-  --data '{"password":"'"$SITE_PASSWORD"'","token":"XXXX.DUMMY.TOKEN.XXXX"}' \
+  --data "$(login_json "$SITE_PASSWORD" "XXXX.DUMMY.TOKEN.XXXX")" \
   "$BASE/login"
 echo "PROBE label=isolation-correct status=$FETCH_STATUS"
 if [ "$FETCH_STATUS" != "200" ]; then
@@ -276,11 +333,11 @@ rm -f "$FETCH_BODY" "$FETCH_HDR"
 do_fetch -X POST \
   -H "Origin: $BASE" \
   -H "Content-Type: application/json" \
-  --data '{"password":"'"$SITE_PASSWORD"'","token":"XXXX.DUMMY.TOKEN.XXXX"}' \
+  --data "$(login_json "$SITE_PASSWORD" "XXXX.DUMMY.TOKEN.XXXX")" \
   "$BASE/login"
 echo "PROBE label=missing-ip status=$FETCH_STATUS"
 if grep -qi '^set-cookie:.*__Host-session=' "$FETCH_HDR" && [ "$FETCH_STATUS" = "200" ]; then
-  echo "SURPRISE wrangler injected CF-Connecting-IP; omitted header still minted a session"
+  echo "UNTESTED label=missing-ip wrangler injected CF-Connecting-IP; the 401 guard is not exercised here"
 elif [ "$FETCH_STATUS" != "401" ]; then
   echo "FAIL label=missing-ip status=$FETCH_STATUS expected=401"
   FAILURES=$((FAILURES + 1))
@@ -290,27 +347,43 @@ elif grep -qi '^set-cookie:.*__Host-session=' "$FETCH_HDR"; then
 fi
 rm -f "$FETCH_BODY" "$FETCH_HDR"
 
-do_fetch -X POST \
+COOKIE_JAR=$(mktemp)
+do_fetch -c "$COOKIE_JAR" -b "$COOKIE_JAR" \
+  -X POST \
   -H "Origin: $BASE" \
-  -H "Cookie: $SESSION_COOKIE" \
+  -H "Content-Type: application/json" \
+  -H "CF-Connecting-IP: 10.0.0.1" \
+  --data "$(login_json "$SITE_PASSWORD" "XXXX.DUMMY.TOKEN.XXXX")" \
+  "$BASE/login"
+if [ "$FETCH_STATUS" != "200" ]; then
+  echo "FAIL label=logout-login status=$FETCH_STATUS expected=200"
+  FAILURES=$((FAILURES + 1))
+fi
+rm -f "$FETCH_BODY" "$FETCH_HDR"
+
+do_fetch -c "$COOKIE_JAR" -b "$COOKIE_JAR" \
+  -X POST \
+  -H "Origin: $BASE" \
   "$BASE/logout"
 echo "PROBE label=logout status=$FETCH_STATUS"
 if [ "$FETCH_STATUS" != "200" ]; then
   echo "FAIL label=logout status=$FETCH_STATUS expected=200"
   FAILURES=$((FAILURES + 1))
 fi
-if ! grep -qi '^set-cookie:.*__Host-session=' "$FETCH_HDR"; then
-  echo "FAIL label=logout missing cookie clear"
+if ! grep -qiE '^set-cookie:.*__Host-session=.*Max-Age=0' "$FETCH_HDR" \
+  || ! grep -qiE '^set-cookie:.*Path=/' "$FETCH_HDR"; then
+  echo "FAIL label=logout missing Max-Age=0 Path=/ cookie clear"
   FAILURES=$((FAILURES + 1))
 fi
 rm -f "$FETCH_BODY" "$FETCH_HDR"
 
-do_fetch "$BASE/"
+do_fetch -b "$COOKIE_JAR" "$BASE/"
+echo "PROBE label=after-logout status=$FETCH_STATUS location=${FETCH_LOCATION:-none}"
 if [ "$FETCH_STATUS" != "302" ] || [ "$FETCH_LOCATION" != "/login" ]; then
   echo "FAIL label=after-logout status=$FETCH_STATUS location=${FETCH_LOCATION:-none} expected=302 /login"
   FAILURES=$((FAILURES + 1))
 fi
-rm -f "$FETCH_BODY" "$FETCH_HDR"
+rm -f "$FETCH_BODY" "$FETCH_HDR" "$COOKIE_JAR"
 
 cleanup
 trap - EXIT

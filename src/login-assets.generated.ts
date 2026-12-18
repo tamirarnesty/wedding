@@ -2,6 +2,6 @@
 // shell (_shell.html). Do not edit by hand; run pnpm build to regenerate.
 export const LOGIN_ASSET_PATHS: readonly string[] = [
   "/assets/styles-DG2wuUm4.css",
-  "/assets/index-CTo6jJOt.js",
-  "/assets/login-CztscxxB.js"
+  "/assets/index-VltRBtoQ.js",
+  "/assets/login-BEZ7Ifo6.js"
 ]

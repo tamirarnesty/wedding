@@ -21,9 +21,10 @@ const LOGIN_ASSETS = new Set(LOGIN_ASSET_PATHS)
 const withNoindex = (res: Response, cacheAsset = false) => {
   const response = new Response(res.body, res)
   response.headers.set("X-Robots-Tag", "noindex, nofollow")
-  if (cacheAsset) {
-    response.headers.set("Cache-Control", "public, max-age=31536000, immutable")
-  }
+  response.headers.set(
+    "Cache-Control",
+    cacheAsset ? "public, max-age=31536000, immutable" : "no-store"
+  )
   return response
 }
 
@@ -31,6 +32,7 @@ const jsonResponse = (status: number, body: unknown, cookie?: string) => {
   const headers = new Headers({
     "Content-Type": "application/json",
     "X-Robots-Tag": "noindex, nofollow",
+    "Cache-Control": "no-store",
   })
   if (cookie) {
     headers.set("Set-Cookie", cookie)
@@ -124,6 +126,9 @@ const handleLogin = async (request: Request, env: Env) => {
   if (!isSameOrigin(request)) {
     return jsonResponse(403, { ok: false })
   }
+  if (!env.SITE_PASSWORD || !env.SESSION_SECRET) {
+    return jsonResponse(401, { ok: false })
+  }
   const { password, token } = await readLoginBody(request)
   const ip = request.headers.get("CF-Connecting-IP")
   const turnstileOk = await verifyTurnstile(token, env.TURNSTILE_SECRET, ip)
@@ -159,10 +164,7 @@ const fetchAuthenticated = async (
   payload: { iat: number }
 ) => {
   const response = isStaticAsset(pathname)
-    ? withNoindex(
-        await env.ASSETS.fetch(request),
-        pathname.startsWith("/assets/")
-      )
+    ? withNoindex(await env.ASSETS.fetch(request), isAllowlistedAsset(pathname))
     : await fetchStart(request)
   if (
     shouldRenew(payload) &&

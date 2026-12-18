@@ -45,4 +45,8 @@ test("password unlocks the invitation and logout returns to /login", async ({
   await page.getByRole("button", { name: "Log out" }).click()
   await page.waitForURL(/\/login\/?$/)
   await expect(page.getByRole("heading", { name: "Welcome" })).toBeVisible()
+  await page.goto("/")
+  await page.waitForLoadState("load")
+  await expect(page).toHaveURL(/\/login\/?$/)
+  await expect(page.getByRole("heading", { name: "Welcome" })).toBeVisible()
 })

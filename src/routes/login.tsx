@@ -63,6 +63,10 @@ const LoginPage = () => {
     const existing = document.querySelector<HTMLScriptElement>(
       `script[src="${TURNSTILE_SRC}"]`
     )
+    const failScript = () => {
+      setError(m.login_error())
+    }
+
     if (turnstileApi()) {
       render()
     } else {
@@ -70,6 +74,7 @@ const LoginPage = () => {
       script.src = TURNSTILE_SRC
       script.async = true
       script.addEventListener("load", render)
+      script.addEventListener("error", failScript)
       if (!existing) {
         document.head.appendChild(script)
       }
@@ -77,6 +82,7 @@ const LoginPage = () => {
 
     return () => {
       script?.removeEventListener("load", render)
+      script?.removeEventListener("error", failScript)
       const api = turnstileApi()
       const instanceId = widgetInstanceId.current
       if (instanceId !== undefined && api) {
