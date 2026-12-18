@@ -1,40 +1,48 @@
 import serverEntry from "@tanstack/react-start/server-entry"
+import { LOGIN_ASSET_PATHS } from "./login-assets.generated.ts"
 import { cookieMaxAge, cookieName } from "./paraglide/runtime.js"
 import { paraglideMiddleware } from "./paraglide/server.js"
 
-// Phase 1 serving shape A2 (DG1): run_worker_first sends every request
-// here first. Navigations and server functions go through the Start
-// handler (per-request rendering); static assets go through the ASSETS
-// binding. No prerender-header bypass is trusted, ever.
-//
-// There is no session gate yet: real password auth is Phase 3.
-const ASSET_PREFIXES = ["/assets/", "/photos/"]
-const ASSET_FILES = new Set(["/_shell.html", "/favicon.ico", "/robots.txt"])
+// Worker is the only security boundary. Unauthenticated HTML 302s to
+// /login. Invitation JS (`routes-*.js`) and photos 401. Login assets
+// come from the generated allowlist plus `/assets/*.woff2`.
 
-const withNoindex = (res: Response, pathname: string) => {
+const PUBLIC_FILES = new Set(["/robots.txt", "/favicon.ico"])
+const LOGIN_ASSETS = new Set(LOGIN_ASSET_PATHS)
+
+const withNoindex = (res: Response, cacheAsset = false) => {
   const response = new Response(res.body, res)
   response.headers.set("X-Robots-Tag", "noindex, nofollow")
-  if (pathname.startsWith("/assets/")) {
+  if (cacheAsset) {
     response.headers.set("Cache-Control", "public, max-age=31536000, immutable")
   }
   return response
 }
 
-const fetchWithNoindex = async (request: Request, env: Env) => {
-  const { pathname } = new URL(request.url)
-  const isAsset =
-    ASSET_FILES.has(pathname) ||
-    ASSET_PREFIXES.some((prefix) => pathname.startsWith(prefix))
+const isLoginDocument = (pathname: string) =>
+  pathname === "/login" || pathname === "/login/"
 
-  if (isAsset) {
-    return withNoindex(await env.ASSETS.fetch(request), pathname)
-  }
+const isAllowlistedAsset = (pathname: string) =>
+  PUBLIC_FILES.has(pathname) ||
+  LOGIN_ASSETS.has(pathname) ||
+  (pathname.startsWith("/assets/") && pathname.endsWith(".woff2"))
 
+const isDocumentGet = (method: string) => method === "GET" || method === "HEAD"
+
+const unauthorized = () =>
+  withNoindex(new Response("Unauthorized", { status: 401 }))
+
+const redirectToLogin = () =>
+  withNoindex(
+    new Response(null, {
+      status: 302,
+      headers: { Location: "/login" },
+    })
+  )
+
+const fetchStart = async (request: Request) => {
   return paraglideMiddleware(request, async ({ locale }) => {
-    const response = withNoindex(await serverEntry.fetch(request), pathname)
-    // Cookie is first in the locale strategy. Write it on HTML document
-    // responses only, so hydration matches Accept-Language on first visit
-    // without rewriting the cookie on server function responses.
+    const response = withNoindex(await serverEntry.fetch(request))
     if (response.headers.get("content-type")?.includes("text/html")) {
       const secure =
         new URL(request.url).protocol === "https:" ? "; Secure" : ""
@@ -47,6 +55,31 @@ const fetchWithNoindex = async (request: Request, env: Env) => {
   })
 }
 
+const fetchWithGate = async (request: Request, env: Env) => {
+  const { pathname } = new URL(request.url)
+
+  if (isLoginDocument(pathname) && isDocumentGet(request.method)) {
+    return fetchStart(request)
+  }
+
+  if (isAllowlistedAsset(pathname)) {
+    return withNoindex(
+      await env.ASSETS.fetch(request),
+      pathname.startsWith("/assets/")
+    )
+  }
+
+  if (
+    isDocumentGet(request.method) &&
+    !pathname.startsWith("/assets/") &&
+    !pathname.startsWith("/photos/")
+  ) {
+    return redirectToLogin()
+  }
+
+  return unauthorized()
+}
+
 export default {
-  fetch: fetchWithNoindex,
+  fetch: fetchWithGate,
 } satisfies ExportedHandler<Env>
