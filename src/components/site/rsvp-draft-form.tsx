@@ -15,16 +15,22 @@ const RsvpDraftForm = () => {
 
   useEffect(() => {
     const stored = readDraft()
-    if (!stored) {
+    if (!stored.available) {
+      setStatus(m.rsvp_unavailable())
       return
     }
-    setDraft(stored)
+    if (!stored.draft) {
+      return
+    }
+    setDraft(stored.draft)
     setStatus(m.rsvp_restored())
   }, [])
 
   const persist = (next: RsvpDraft) => {
     setDraft(next)
-    writeDraft(next)
+    if (!writeDraft(next)) {
+      setStatus(m.rsvp_unavailable())
+    }
   }
 
   return (

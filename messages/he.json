@@ -32,6 +32,7 @@
   "rsvp_note_label": "הערה",
   "rsvp_submit": "שליחת אישור הגעה",
   "rsvp_restored": "הטיוטה שוחזרה מהמכשיר הזה.",
+  "rsvp_unavailable": "הדפדפן הזה לא יכול לשמור טיוטה.",
   "rsvp_cleared": "הטיוטה נמחקה.",
   "not_found_body": "העמוד המבוקש לא נמצא.",
   "login_heading": "כניסה זמנית",

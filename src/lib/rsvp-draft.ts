@@ -7,31 +7,49 @@ type RsvpDraft = {
 
 const emptyDraft = () => ({ name: "", note: "" })
 
+const withStorage = <T>(fn: () => T) => {
+  try {
+    return { available: true as const, value: fn() }
+  } catch (error) {
+    if (!(error instanceof DOMException)) throw error
+    return { available: false as const }
+  }
+}
+
 const readDraft = () => {
-  const raw = sessionStorage.getItem(storageKey)
+  const stored = withStorage(() => sessionStorage.getItem(storageKey))
+  if (!stored.available) {
+    return { available: false }
+  }
+  const raw = stored.value
   if (!raw) {
-    return null
+    return { available: true, draft: null }
   }
   try {
     const parsed = JSON.parse(raw) as { name?: unknown; note?: unknown }
     if (typeof parsed.name === "string" && typeof parsed.note === "string") {
-      return { name: parsed.name, note: parsed.note }
+      return {
+        available: true,
+        draft: { name: parsed.name, note: parsed.note },
+      }
     }
   } catch {
-    sessionStorage.removeItem(storageKey)
-    return null
+    withStorage(() => sessionStorage.removeItem(storageKey))
+    return { available: true, draft: null }
   }
-  sessionStorage.removeItem(storageKey)
-  return null
+  withStorage(() => sessionStorage.removeItem(storageKey))
+  return { available: true, draft: null }
 }
 
-const writeDraft = (draft: RsvpDraft) => {
-  sessionStorage.setItem(storageKey, JSON.stringify(draft))
-}
+const writeDraft = (draft: RsvpDraft) =>
+  withStorage(() => {
+    sessionStorage.setItem(storageKey, JSON.stringify(draft))
+  }).available
 
-const clearDraft = () => {
-  sessionStorage.removeItem(storageKey)
-}
+const clearDraft = () =>
+  withStorage(() => {
+    sessionStorage.removeItem(storageKey)
+  }).available
 
 export { clearDraft, emptyDraft, readDraft, writeDraft }
 export type { RsvpDraft }

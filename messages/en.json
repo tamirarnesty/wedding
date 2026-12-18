@@ -32,6 +32,7 @@
   "rsvp_note_label": "A note",
   "rsvp_submit": "Send RSVP",
   "rsvp_restored": "Restored your draft from this device.",
+  "rsvp_unavailable": "This browser cannot save a draft.",
   "rsvp_cleared": "Draft cleared.",
   "not_found_body": "The requested page could not be found.",
   "login_heading": "Login stub",
