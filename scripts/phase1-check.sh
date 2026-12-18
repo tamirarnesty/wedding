@@ -36,7 +36,9 @@ FAILURES=0
 SERVER_PID=""
 
 source "$ROOT/scripts/lib/check-server.sh"
+source "$ROOT/scripts/lib/session.sh"
 start_check_server "$SERVER_LOG"
+mint_session
 
 FETCH_BODY=""
 FETCH_HDR=""
@@ -73,10 +75,10 @@ probe() {
   ctype=$(grep -i '^content-type:' "$FETCH_HDR" | head -1 | tr -d '\r' | cut -d' ' -f2-)
   ctype_lc=$(printf '%s' "$ctype" | tr 'A-Z' 'a-z')
   cache_lc=$(printf '%s' "$FETCH_CACHE" | tr 'A-Z' 'a-z')
-  markers=$(grep -aoE 'Invitation details coming soon|Login stub|Project ready|<title>Wedding</title>|<meta name="robots" content="noindex, nofollow"/>' "$FETCH_BODY" | sort -u)
+  markers=$(grep -aoE 'Invitation details coming soon|Welcome|Login stub|Project ready|<title>Wedding</title>|<meta name="robots" content="noindex, nofollow"/>' "$FETCH_BODY" | sort -u)
   shell=0; login=0; placeholder=0; title=0; robots_meta=0
   case "$markers" in *"Invitation details coming soon"*) shell=1 ;; esac
-  case "$markers" in *"Login stub"*) login=1 ;; esac
+  case "$markers" in *"Welcome"*|*"Login stub"*) login=1 ;; esac
   case "$markers" in *"Project ready"*) placeholder=1 ;; esac
   case "$markers" in *'<title>Wedding</title>'*) title=1 ;; esac
   case "$markers" in *'<meta name="robots" content="noindex, nofollow"/>'*) robots_meta=1 ;; esac
@@ -149,7 +151,7 @@ probe() {
   rm -f "$FETCH_BODY" "$FETCH_HDR"
 }
 
-probe root "/" 200 shell
+probe root "/" 200 shell -H "Cookie: $SESSION_COOKIE"
 probe login "/login" 200 login
 probe login-trailing-slash "/login/" 200 login -L
 probe entry-js "$ENTRY_JS" 200 js
@@ -157,7 +159,7 @@ probe login-js "$LOGIN_JS" 200 js
 probe css "$CSS_FILE" 200 css
 probe robots "/robots.txt" 200 any
 probe favicon "/favicon.ico" 200 any
-probe shell-spoof "/" 200 shell -H 'X-TSS_SHELL: true'
+probe shell-spoof "/" 200 shell -H "Cookie: $SESSION_COOKIE" -H 'X-TSS_SHELL: true'
 probe login-shell-spoof "/login" 200 login -H 'X-TSS_SHELL: true'
 
 

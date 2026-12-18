@@ -1,6 +1,7 @@
-import { Link, createFileRoute } from "@tanstack/react-router"
+import { createFileRoute } from "@tanstack/react-router"
 import { InvitationSections } from "@/components/site/invitation-sections"
 import { RsvpDraftForm } from "@/components/site/rsvp-draft-form"
+import { Button } from "@/components/ui/button"
 import { m } from "@/paraglide/messages.js"
 
 const App = () => {
@@ -9,7 +10,17 @@ const App = () => {
       <InvitationSections />
       <RsvpDraftForm />
       <p>
-        <Link to="/login">{m.nav_login()}</Link>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            void fetch("/logout", { method: "POST" }).then(() => {
+              window.location.assign("/login")
+            })
+          }}
+        >
+          {m.login_logout()}
+        </Button>
       </p>
     </div>
   )

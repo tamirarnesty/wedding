@@ -35,6 +35,11 @@
   "rsvp_unavailable": "This browser cannot save a draft.",
   "rsvp_cleared": "Draft cleared.",
   "not_found_body": "The requested page could not be found.",
-  "login_heading": "Login stub",
-  "login_body": "Stub route only. The password gate arrives in a later phase."
+  "login_heading": "Welcome",
+  "login_body": "Enter the password to open the invitation.",
+  "login_password_label": "Password",
+  "login_submit": "Enter",
+  "login_error": "That did not work.",
+  "login_locked": "Too many attempts. Try again later.",
+  "login_logout": "Log out"
 }

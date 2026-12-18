@@ -2,10 +2,19 @@ import serverEntry from "@tanstack/react-start/server-entry"
 import { LOGIN_ASSET_PATHS } from "./login-assets.generated.ts"
 import { cookieMaxAge, cookieName } from "./paraglide/runtime.js"
 import { paraglideMiddleware } from "./paraglide/server.js"
+import {
+  clearSessionCookieHeader,
+  passwordsMatch,
+  readSessionCookie,
+  sessionCookieHeader,
+  shouldRenew,
+  signSession,
+  verifySession,
+  type SessionPayload,
+} from "./server/session.ts"
+import { verifyTurnstile } from "./server/turnstile.ts"
 
-// Worker is the only security boundary. Unauthenticated HTML 302s to
-// /login. Invitation JS (`routes-*.js`) and photos 401. Login assets
-// come from the generated allowlist plus `/assets/*.woff2`.
+export { LoginCounter } from "./server/login-counter.ts"
 
 const PUBLIC_FILES = new Set(["/robots.txt", "/favicon.ico"])
 const LOGIN_ASSETS = new Set(LOGIN_ASSET_PATHS)
@@ -19,6 +28,17 @@ const withNoindex = (res: Response, cacheAsset = false) => {
   return response
 }
 
+const jsonResponse = (status: number, body: unknown, cookie?: string) => {
+  const headers = new Headers({
+    "Content-Type": "application/json",
+    "X-Robots-Tag": "noindex, nofollow",
+  })
+  if (cookie) {
+    headers.set("Set-Cookie", cookie)
+  }
+  return new Response(JSON.stringify(body), { status, headers })
+}
+
 const isLoginDocument = (pathname: string) =>
   pathname === "/login" || pathname === "/login/"
 
@@ -28,6 +48,12 @@ const isAllowlistedAsset = (pathname: string) =>
   (pathname.startsWith("/assets/") && pathname.endsWith(".woff2"))
 
 const isDocumentGet = (method: string) => method === "GET" || method === "HEAD"
+
+const isStaticAsset = (pathname: string) =>
+  pathname.startsWith("/assets/") ||
+  pathname.startsWith("/photos/") ||
+  pathname === "/_shell.html" ||
+  PUBLIC_FILES.has(pathname)
 
 const unauthorized = () =>
   withNoindex(new Response("Unauthorized", { status: 401 }))
@@ -39,6 +65,42 @@ const redirectToLogin = () =>
       headers: { Location: "/login" },
     })
   )
+
+const isSameOrigin = (request: Request) => {
+  const url = new URL(request.url)
+  const origin = request.headers.get("Origin")
+  if (origin) {
+    return origin === url.origin
+  }
+  const site = request.headers.get("Sec-Fetch-Site")
+  return site === "same-origin" || site === "none"
+}
+
+const readLoginBody = async (request: Request) => {
+  const ctype = request.headers.get("Content-Type") ?? ""
+  if (ctype.includes("application/json")) {
+    const json: unknown = await request.json()
+    if (!json || typeof json !== "object") {
+      return { password: "", token: "" }
+    }
+    const record = json as Record<string, unknown>
+    const password = typeof record.password === "string" ? record.password : ""
+    const token =
+      typeof record.token === "string"
+        ? record.token
+        : typeof record["cf-turnstile-response"] === "string"
+          ? record["cf-turnstile-response"]
+          : ""
+    return { password, token }
+  }
+  const form = await request.formData()
+  const passwordValue = form.get("password")
+  const tokenValue = form.get("cf-turnstile-response") ?? form.get("token")
+  return {
+    password: typeof passwordValue === "string" ? passwordValue : "",
+    token: typeof tokenValue === "string" ? tokenValue : "",
+  }
+}
 
 const fetchStart = async (request: Request) => {
   return paraglideMiddleware(request, async ({ locale }) => {
@@ -55,8 +117,68 @@ const fetchStart = async (request: Request) => {
   })
 }
 
+const handleLogin = async (request: Request, env: Env) => {
+  if (!isSameOrigin(request)) {
+    return jsonResponse(403, { ok: false })
+  }
+  const { password, token } = await readLoginBody(request)
+  const ip = request.headers.get("CF-Connecting-IP")
+  const turnstileOk = await verifyTurnstile(token, env.TURNSTILE_SECRET, ip)
+  if (!turnstileOk) {
+    return jsonResponse(401, { ok: false })
+  }
+  const passwordOk = await passwordsMatch(password, env.SITE_PASSWORD)
+  const counter = env.LOGIN_COUNTER.get(env.LOGIN_COUNTER.idFromName("login"))
+  const { allowed, locked } = await counter.attempt(passwordOk)
+  if (!allowed) {
+    return jsonResponse(401, { ok: false, locked })
+  }
+  const cookie = sessionCookieHeader(await signSession(env.SESSION_SECRET))
+  return jsonResponse(200, { ok: true }, cookie)
+}
+
+const handleLogout = (request: Request) => {
+  if (!isSameOrigin(request)) {
+    return jsonResponse(403, { ok: false })
+  }
+  return jsonResponse(200, { ok: true }, clearSessionCookieHeader())
+}
+
+const fetchAuthenticated = async (
+  request: Request,
+  env: Env,
+  pathname: string,
+  payload: SessionPayload
+) => {
+  const response = isStaticAsset(pathname)
+    ? withNoindex(
+        await env.ASSETS.fetch(request),
+        pathname.startsWith("/assets/")
+      )
+    : await fetchStart(request)
+  if (
+    shouldRenew(payload) &&
+    response.headers.get("content-type")?.includes("text/html")
+  ) {
+    const renewed = new Response(response.body, response)
+    renewed.headers.append(
+      "Set-Cookie",
+      sessionCookieHeader(await signSession(env.SESSION_SECRET))
+    )
+    return renewed
+  }
+  return response
+}
+
 const fetchWithGate = async (request: Request, env: Env) => {
   const { pathname } = new URL(request.url)
+
+  if (pathname === "/login" && request.method === "POST") {
+    return handleLogin(request, env)
+  }
+  if (pathname === "/logout" && request.method === "POST") {
+    return handleLogout(request)
+  }
 
   if (isLoginDocument(pathname) && isDocumentGet(request.method)) {
     return fetchStart(request)
@@ -69,15 +191,22 @@ const fetchWithGate = async (request: Request, env: Env) => {
     )
   }
 
-  if (
-    isDocumentGet(request.method) &&
-    !pathname.startsWith("/assets/") &&
-    !pathname.startsWith("/photos/")
-  ) {
-    return redirectToLogin()
+  const session = await verifySession(
+    readSessionCookie(request),
+    env.SESSION_SECRET
+  )
+  if (!session.ok) {
+    if (
+      isDocumentGet(request.method) &&
+      !pathname.startsWith("/assets/") &&
+      !pathname.startsWith("/photos/")
+    ) {
+      return redirectToLogin()
+    }
+    return unauthorized()
   }
 
-  return unauthorized()
+  return fetchAuthenticated(request, env, pathname, session.payload)
 }
 
 export default {
