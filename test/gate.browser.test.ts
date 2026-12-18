@@ -46,8 +46,3 @@ test("password unlocks the invitation and logout returns to /login", async ({
   await page.waitForURL(/\/login\/?$/)
   await expect(page.getByRole("heading", { name: "Welcome" })).toBeVisible()
 })
-
-test("photos are 401 without a session", async ({ request }) => {
-  const response = await request.get("/photos/story.svg")
-  expect(response.status()).toBe(401)
-})

@@ -2,15 +2,14 @@ import serverEntry from "@tanstack/react-start/server-entry"
 import { LOGIN_ASSET_PATHS } from "./login-assets.generated.ts"
 import { cookieMaxAge, cookieName } from "./paraglide/runtime.js"
 import { paraglideMiddleware } from "./paraglide/server.js"
+import { passwordsMatch } from "./server/password.ts"
 import {
   clearSessionCookieHeader,
-  passwordsMatch,
   readSessionCookie,
   sessionCookieHeader,
   shouldRenew,
   signSession,
   verifySession,
-  type SessionPayload,
 } from "./server/session.ts"
 import { verifyTurnstile } from "./server/turnstile.ts"
 
@@ -76,6 +75,15 @@ const isSameOrigin = (request: Request) => {
   return site === "same-origin" || site === "none"
 }
 
+const hexSha256 = async (value: string) => {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))
+  )
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join(
+    ""
+  )
+}
+
 const readLoginBody = async (request: Request) => {
   const ctype = request.headers.get("Content-Type") ?? ""
   if (ctype.includes("application/json")) {
@@ -85,17 +93,12 @@ const readLoginBody = async (request: Request) => {
     }
     const record = json as Record<string, unknown>
     const password = typeof record.password === "string" ? record.password : ""
-    const token =
-      typeof record.token === "string"
-        ? record.token
-        : typeof record["cf-turnstile-response"] === "string"
-          ? record["cf-turnstile-response"]
-          : ""
+    const token = typeof record.token === "string" ? record.token : ""
     return { password, token }
   }
   const form = await request.formData()
   const passwordValue = form.get("password")
-  const tokenValue = form.get("cf-turnstile-response") ?? form.get("token")
+  const tokenValue = form.get("cf-turnstile-response")
   return {
     password: typeof passwordValue === "string" ? passwordValue : "",
     token: typeof tokenValue === "string" ? tokenValue : "",
@@ -127,8 +130,13 @@ const handleLogin = async (request: Request, env: Env) => {
   if (!turnstileOk) {
     return jsonResponse(401, { ok: false })
   }
+  if (!ip) {
+    return jsonResponse(401, { ok: false })
+  }
   const passwordOk = await passwordsMatch(password, env.SITE_PASSWORD)
-  const counter = env.LOGIN_COUNTER.get(env.LOGIN_COUNTER.idFromName("login"))
+  const counter = env.LOGIN_COUNTER.get(
+    env.LOGIN_COUNTER.idFromName(await hexSha256(ip))
+  )
   const { allowed, locked } = await counter.attempt(passwordOk)
   if (!allowed) {
     return jsonResponse(401, { ok: false, locked })
@@ -148,7 +156,7 @@ const fetchAuthenticated = async (
   request: Request,
   env: Env,
   pathname: string,
-  payload: SessionPayload
+  payload: { iat: number }
 ) => {
   const response = isStaticAsset(pathname)
     ? withNoindex(

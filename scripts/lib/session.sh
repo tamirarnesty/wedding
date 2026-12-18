@@ -23,6 +23,7 @@ mint_session() {
     -X POST \
     -H "Origin: $BASE" \
     -H "Content-Type: application/json" \
+    -H "CF-Connecting-IP: 10.0.0.1" \
     --data '{"password":"'"$SITE_PASSWORD"'","token":"XXXX.DUMMY.TOKEN.XXXX"}' \
     "$BASE/login")
   SESSION_COOKIE=$(grep -i '^set-cookie:' "$hdr" | grep -oE '__Host-session=[^;]+' | head -1)
@@ -34,8 +35,8 @@ mint_session() {
   if ! grep -qiE '^set-cookie:.*Secure' "$hdr" \
     || ! grep -qiE '^set-cookie:.*HttpOnly' "$hdr" \
     || ! grep -qiE '^set-cookie:.*Path=/' "$hdr" \
-    || ! grep -qiE '^set-cookie:.*SameSite=Strict' "$hdr"; then
-    echo "FAIL session cookie missing Secure/HttpOnly/Path=/ /SameSite=Strict"
+    || ! grep -qiE '^set-cookie:.*SameSite=Lax' "$hdr"; then
+    echo "FAIL session cookie missing Secure/HttpOnly/Path=/ /SameSite=Lax"
     rm -f "$hdr" "$body"
     exit 1
   fi

@@ -10,13 +10,24 @@ const TURNSTILE_SRC =
 type TurnstileApi = {
   render: (
     element: HTMLElement,
-    options: { sitekey: string; callback: (token: string) => void }
-  ) => void
+    options: {
+      sitekey: string
+      callback: (token: string) => void
+      "error-callback": () => void
+      "expired-callback": () => void
+    }
+  ) => string
+  reset: (widgetId: string) => void
+  remove: (widgetId: string) => void
 }
+
+const turnstileApi = () =>
+  (window as unknown as { turnstile?: TurnstileApi }).turnstile
 
 const LoginPage = () => {
   const widgetId = useId()
   const widgetRef = useRef<HTMLDivElement>(null)
+  const widgetInstanceId = useRef<string | undefined>(undefined)
   const [token, setToken] = useState("")
   const [error, setError] = useState("")
   const [pending, setPending] = useState(false)
@@ -27,32 +38,51 @@ const LoginPage = () => {
       return
     }
 
+    let script: HTMLScriptElement | undefined
+
+    const failToken = () => {
+      setToken("")
+      setError(m.login_error())
+    }
+
     const render = () => {
-      const api = (window as unknown as { turnstile?: TurnstileApi }).turnstile
-      api?.render(host, {
+      const api = turnstileApi()
+      if (!api) {
+        return
+      }
+      widgetInstanceId.current = api.render(host, {
         sitekey: TURNSTILE_SITE_KEY,
         callback: (value) => {
           setToken(value)
         },
+        "error-callback": failToken,
+        "expired-callback": failToken,
       })
     }
 
     const existing = document.querySelector<HTMLScriptElement>(
       `script[src="${TURNSTILE_SRC}"]`
     )
-    if ((window as unknown as { turnstile?: TurnstileApi }).turnstile) {
+    if (turnstileApi()) {
       render()
-      return
+    } else {
+      script = existing ?? document.createElement("script")
+      script.src = TURNSTILE_SRC
+      script.async = true
+      script.addEventListener("load", render)
+      if (!existing) {
+        document.head.appendChild(script)
+      }
     }
-    const script = existing ?? document.createElement("script")
-    script.src = TURNSTILE_SRC
-    script.async = true
-    script.addEventListener("load", render)
-    if (!existing) {
-      document.head.appendChild(script)
-    }
+
     return () => {
-      script.removeEventListener("load", render)
+      script?.removeEventListener("load", render)
+      const api = turnstileApi()
+      const instanceId = widgetInstanceId.current
+      if (instanceId !== undefined && api) {
+        api.remove(instanceId)
+      }
+      widgetInstanceId.current = undefined
     }
   }, [])
 
@@ -76,6 +106,12 @@ const LoginPage = () => {
                 locked?: boolean
               }
               setError(body.locked ? m.login_locked() : m.login_error())
+              setToken("")
+              const api = turnstileApi()
+              const instanceId = widgetInstanceId.current
+              if (instanceId !== undefined && api) {
+                api.reset(instanceId)
+              }
               return
             }
             window.location.assign("/")

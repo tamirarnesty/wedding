@@ -10,15 +10,12 @@
   // src/worker.ts standalone (TanStack virtual modules only resolve
   // inside the Vite build), so this file does not deploy the app.
   // The deployable unit is wrangler.deploy.jsonc against a fresh
-  // pnpm build (DG1-proven shape; production deploy is Phase 7).
+  // pnpm build (production deploy is Phase 7).
   "main": "./src/worker.ts",
   "assets": {
     "directory": "./.cloudflare/output/v1/workers/default/assets",
     "binding": "ASSETS",
     "run_worker_first": true
-  },
-  "vars": {
-    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA"
   },
   "durable_objects": {
     "bindings": [

@@ -1,16 +1,18 @@
-export type SessionPayload = {
+import { timingSafeEqualBytes } from "./password.ts"
+
+type SessionPayload = {
   v: 1
   iat: number
   exp: number
 }
 
-export type Session =
+type Session =
   | { ok: true; payload: SessionPayload }
   | { ok: false; reason: "missing" | "tampered" | "expired" }
 
-export const COOKIE_NAME = "__Host-session"
-export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
-export const SESSION_RENEW_MS = SESSION_TTL_MS / 2
+const COOKIE_NAME = "__Host-session"
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
+const SESSION_RENEW_MS = SESSION_TTL_MS / 2
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -41,25 +43,6 @@ const base64UrlToBytes = (value: string) => {
   }
 }
 
-type SubtleWithTiming = SubtleCrypto & {
-  timingSafeEqual?: (a: BufferSource, b: BufferSource) => boolean
-}
-
-const timingSafeEqualBytes = async (
-  left: Uint8Array,
-  right: Uint8Array
-): Promise<boolean> => {
-  const subtle = crypto.subtle as SubtleWithTiming
-  if (typeof subtle.timingSafeEqual === "function") {
-    return subtle.timingSafeEqual(
-      left.buffer as ArrayBuffer,
-      right.buffer as ArrayBuffer
-    )
-  }
-  const { timingSafeEqual } = await import("node:crypto")
-  return timingSafeEqual(left, right)
-}
-
 const hmacKey = async (secret: string) =>
   crypto.subtle.importKey(
     "raw",
@@ -68,17 +51,6 @@ const hmacKey = async (secret: string) =>
     false,
     ["sign"]
   )
-
-const digestPassword = async (value: string) =>
-  new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)))
-
-export const passwordsMatch = async (candidate: string, secret: string) => {
-  const [left, right] = await Promise.all([
-    digestPassword(candidate),
-    digestPassword(secret),
-  ])
-  return timingSafeEqualBytes(left, right)
-}
 
 export const signSession = async (secret: string, now = Date.now()) => {
   const payload: SessionPayload = {
@@ -113,10 +85,7 @@ export const verifySession = async (
   const expected = new Uint8Array(
     await crypto.subtle.sign("HMAC", await hmacKey(secret), body)
   )
-  if (
-    expected.byteLength !== mac.byteLength ||
-    !(await timingSafeEqualBytes(mac, expected))
-  ) {
+  if (!timingSafeEqualBytes(mac, expected)) {
     return { ok: false, reason: "tampered" }
   }
   let parsed: unknown
@@ -163,10 +132,10 @@ export const readSessionCookie = (request: Request) => {
 }
 
 export const sessionCookieHeader = (token: string) =>
-  `${COOKIE_NAME}=${token}; Secure; Path=/; HttpOnly; SameSite=Strict; Max-Age=${String(SESSION_TTL_MS / 1000)}`
+  `${COOKIE_NAME}=${token}; Secure; Path=/; HttpOnly; SameSite=Lax; Max-Age=${String(SESSION_TTL_MS / 1000)}`
 
 export const clearSessionCookieHeader = () =>
-  `${COOKIE_NAME}=; Secure; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`
+  `${COOKIE_NAME}=; Secure; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
 
-export const shouldRenew = (payload: SessionPayload, now = Date.now()) =>
+export const shouldRenew = (payload: { iat: number }, now = Date.now()) =>
   now - payload.iat >= SESSION_RENEW_MS

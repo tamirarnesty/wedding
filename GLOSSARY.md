@@ -13,5 +13,5 @@ The HMAC-signed `__Host-session` cookie that proves a guest entered the shared s
 _Avoid_: account, user session
 
 **LoginCounter**:
-The single Durable Object that counts failed password attempts and locks login after too many failures in a window. One named object (`login`) for the site.
+The Durable Object class that counts failed password attempts for one visitor and locks that visitor after too many failures in a window. One class, one instance per visitor id.
 _Avoid_: rate limiter, captcha

@@ -75,10 +75,10 @@ probe() {
   ctype=$(grep -i '^content-type:' "$FETCH_HDR" | head -1 | tr -d '\r' | cut -d' ' -f2-)
   ctype_lc=$(printf '%s' "$ctype" | tr 'A-Z' 'a-z')
   cache_lc=$(printf '%s' "$FETCH_CACHE" | tr 'A-Z' 'a-z')
-  markers=$(grep -aoE 'Invitation details coming soon|Welcome|Login stub|Project ready|<title>Wedding</title>|<meta name="robots" content="noindex, nofollow"/>' "$FETCH_BODY" | sort -u)
+  markers=$(grep -aoE 'Invitation details coming soon|Welcome|Project ready|<title>Wedding</title>|<meta name="robots" content="noindex, nofollow"/>' "$FETCH_BODY" | sort -u)
   shell=0; login=0; placeholder=0; title=0; robots_meta=0
   case "$markers" in *"Invitation details coming soon"*) shell=1 ;; esac
-  case "$markers" in *"Welcome"*|*"Login stub"*) login=1 ;; esac
+  case "$markers" in *"Welcome"*) login=1 ;; esac
   case "$markers" in *"Project ready"*) placeholder=1 ;; esac
   case "$markers" in *'<title>Wedding</title>'*) title=1 ;; esac
   case "$markers" in *'<meta name="robots" content="noindex, nofollow"/>'*) robots_meta=1 ;; esac

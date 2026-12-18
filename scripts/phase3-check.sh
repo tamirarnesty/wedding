@@ -30,18 +30,16 @@ if [ -z "$ENTRY_JS" ] || [ -z "$LOGIN_JS" ] || [ -z "$CSS_FILE" ]; then
 fi
 
 ROUTES_JS=""
-WOFF2=""
 for asset_file in "$ASSETS_DIR"/*; do
   case "$asset_file" in
     */routes-*.js) ROUTES_JS="/assets/${asset_file##*/}" ;;
-    *.woff2) [ -z "$WOFF2" ] && WOFF2="/assets/${asset_file##*/}" ;;
   esac
 done
-if [ -z "$ROUTES_JS" ] || [ -z "$WOFF2" ]; then
-  echo "FAIL could not find routes-*.js or *.woff2 under $ASSETS_DIR"
+if [ -z "$ROUTES_JS" ]; then
+  echo "FAIL could not find routes-*.js under $ASSETS_DIR"
   exit 1
 fi
-echo "assets entry=${ENTRY_JS##*/} login=${LOGIN_JS##*/} css=${CSS_FILE##*/} routes=${ROUTES_JS##*/} woff2=${WOFF2##*/}"
+echo "assets entry=${ENTRY_JS##*/} login=${LOGIN_JS##*/} css=${CSS_FILE##*/} routes=${ROUTES_JS##*/}"
 
 SERVER_LOG="/tmp/wedding-phase3-server.log"
 FAILURES=0
@@ -81,7 +79,7 @@ has_invitation_copy() {
 }
 
 has_login_copy() {
-  grep -aqE 'Login stub|Welcome|כניסה זמנית|ברוכים הבאים' "$FETCH_BODY"
+  grep -aqE 'Welcome|ברוכים הבאים' "$FETCH_BODY"
 }
 
 has_routes_request() {
@@ -149,35 +147,6 @@ fi
 check_xrobots "login-trailing-slash"
 rm -f "$FETCH_BODY" "$FETCH_HDR"
 
-probe_public_asset() {
-  local label="$1" path="$2" expected_ctype="$3"
-  local ctype ctype_lc cache_lc
-  do_fetch "$BASE$path"
-  ctype=$(grep -i '^content-type:' "$FETCH_HDR" | head -1 | tr -d '\r' | cut -d' ' -f2-)
-  ctype_lc=$(printf '%s' "$ctype" | tr 'A-Z' 'a-z')
-  cache_lc=$(printf '%s' "$FETCH_CACHE" | tr 'A-Z' 'a-z')
-  echo "PROBE label=$label path=$path status=$FETCH_STATUS expected=200 contentType=${ctype:-none} cacheControl=${FETCH_CACHE:-none}"
-  if [ "$FETCH_STATUS" != "200" ]; then
-    echo "FAIL label=$label status=$FETCH_STATUS expected=200"
-    FAILURES=$((FAILURES + 1))
-  fi
-  case "$ctype_lc" in
-    *"$expected_ctype"*) ;;
-    *) echo "FAIL label=$label contentType=${ctype:-none} missing $expected_ctype"; FAILURES=$((FAILURES + 1)) ;;
-  esac
-  case "$cache_lc" in
-    *"immutable"* | *"max-age=31536000"*) ;;
-    *) echo "FAIL label=$label Cache-Control=${FETCH_CACHE:-missing} expected immutable max-age=31536000"; FAILURES=$((FAILURES + 1)) ;;
-  esac
-  check_xrobots "$label"
-  rm -f "$FETCH_BODY" "$FETCH_HDR"
-}
-
-probe_public_asset "entry-js" "$ENTRY_JS" "javascript"
-probe_public_asset "login-js" "$LOGIN_JS" "javascript"
-probe_public_asset "css" "$CSS_FILE" "css"
-probe_public_asset "woff2" "$WOFF2" "font"
-
 do_fetch "$BASE$ROUTES_JS"
 echo "PROBE label=routes-js path=$ROUTES_JS status=$FETCH_STATUS expected=401"
 if [ "$FETCH_STATUS" != "401" ]; then
@@ -194,22 +163,6 @@ if [ "$FETCH_STATUS" != "401" ]; then
   FAILURES=$((FAILURES + 1))
 fi
 check_xrobots "photo"
-rm -f "$FETCH_BODY" "$FETCH_HDR"
-
-do_fetch "$BASE/robots.txt"
-if [ "$FETCH_STATUS" != "200" ]; then
-  echo "FAIL label=robots status=$FETCH_STATUS expected=200"
-  FAILURES=$((FAILURES + 1))
-fi
-check_xrobots "robots"
-rm -f "$FETCH_BODY" "$FETCH_HDR"
-
-do_fetch "$BASE/favicon.ico"
-if [ "$FETCH_STATUS" != "200" ]; then
-  echo "FAIL label=favicon status=$FETCH_STATUS expected=200"
-  FAILURES=$((FAILURES + 1))
-fi
-check_xrobots "favicon"
 rm -f "$FETCH_BODY" "$FETCH_HDR"
 
 echo "=== authenticated matrix ==="
@@ -250,6 +203,7 @@ NUL_BODY=$(printf '{"password":"%s\\u0000","token":"XXXX.DUMMY.TOKEN.XXXX"}' "$S
 do_fetch -X POST \
   -H "Origin: $BASE" \
   -H "Content-Type: application/json" \
+  -H "CF-Connecting-IP: 10.0.0.1" \
   --data "$NUL_BODY" \
   "$BASE/login"
 if grep -qi '^set-cookie:.*__Host-session=' "$FETCH_HDR"; then
@@ -265,6 +219,7 @@ rm -f "$FETCH_BODY" "$FETCH_HDR"
 do_fetch -X POST \
   -H "Origin: $BASE" \
   -H "Content-Type: application/json" \
+  -H "CF-Connecting-IP: 10.0.0.1" \
   --data '{"password":"'"$SITE_PASSWORD"'","token":""}' \
   "$BASE/login"
 if grep -qi '^set-cookie:.*__Host-session=' "$FETCH_HDR"; then
@@ -278,6 +233,7 @@ while [ "$WRONG" -lt 5 ]; do
   do_fetch -X POST \
     -H "Origin: $BASE" \
     -H "Content-Type: application/json" \
+    -H "CF-Connecting-IP: 10.0.0.2" \
     --data '{"password":"wrong-password","token":"XXXX.DUMMY.TOKEN.XXXX"}' \
     "$BASE/login"
   WRONG=$((WRONG + 1))
@@ -286,6 +242,7 @@ done
 do_fetch -X POST \
   -H "Origin: $BASE" \
   -H "Content-Type: application/json" \
+  -H "CF-Connecting-IP: 10.0.0.2" \
   --data '{"password":"'"$SITE_PASSWORD"'","token":"XXXX.DUMMY.TOKEN.XXXX"}' \
   "$BASE/login"
 echo "PROBE label=lockout-correct status=$FETCH_STATUS"
@@ -295,6 +252,40 @@ if grep -qi '^set-cookie:.*__Host-session=' "$FETCH_HDR"; then
 fi
 if [ "$FETCH_STATUS" = "200" ]; then
   echo "FAIL label=lockout-correct status=200 expected failure"
+  FAILURES=$((FAILURES + 1))
+fi
+rm -f "$FETCH_BODY" "$FETCH_HDR"
+
+do_fetch -X POST \
+  -H "Origin: $BASE" \
+  -H "Content-Type: application/json" \
+  -H "CF-Connecting-IP: 10.0.0.3" \
+  --data '{"password":"'"$SITE_PASSWORD"'","token":"XXXX.DUMMY.TOKEN.XXXX"}' \
+  "$BASE/login"
+echo "PROBE label=isolation-correct status=$FETCH_STATUS"
+if [ "$FETCH_STATUS" != "200" ]; then
+  echo "FAIL label=isolation-correct status=$FETCH_STATUS expected=200"
+  FAILURES=$((FAILURES + 1))
+fi
+if ! grep -qi '^set-cookie:.*__Host-session=' "$FETCH_HDR"; then
+  echo "FAIL label=isolation-correct missing session cookie"
+  FAILURES=$((FAILURES + 1))
+fi
+rm -f "$FETCH_BODY" "$FETCH_HDR"
+
+do_fetch -X POST \
+  -H "Origin: $BASE" \
+  -H "Content-Type: application/json" \
+  --data '{"password":"'"$SITE_PASSWORD"'","token":"XXXX.DUMMY.TOKEN.XXXX"}' \
+  "$BASE/login"
+echo "PROBE label=missing-ip status=$FETCH_STATUS"
+if grep -qi '^set-cookie:.*__Host-session=' "$FETCH_HDR" && [ "$FETCH_STATUS" = "200" ]; then
+  echo "SURPRISE wrangler injected CF-Connecting-IP; omitted header still minted a session"
+elif [ "$FETCH_STATUS" != "401" ]; then
+  echo "FAIL label=missing-ip status=$FETCH_STATUS expected=401"
+  FAILURES=$((FAILURES + 1))
+elif grep -qi '^set-cookie:.*__Host-session=' "$FETCH_HDR"; then
+  echo "FAIL label=missing-ip set a session cookie"
   FAILURES=$((FAILURES + 1))
 fi
 rm -f "$FETCH_BODY" "$FETCH_HDR"

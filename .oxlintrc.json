@@ -127,20 +127,10 @@
         "cloudflare.config.ts",
         "vite.config.ts",
         "src/worker.ts",
-        "src/server/**",
-        "scripts/generate-login-assets.mjs",
-        "scripts/lib/**"
+        "scripts/generate-login-assets.mjs"
       ],
       "rules": {
         "landmines/no-comments": "off"
-      }
-    },
-    {
-      "files": [
-        "src/server/session.ts"
-      ],
-      "rules": {
-        "landmines/max-exports-per-module": "off"
       }
     }
   ]

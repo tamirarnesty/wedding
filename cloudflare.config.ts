@@ -23,10 +23,6 @@ export default {
         worker: "wedding",
         exportName: "LoginCounter",
       },
-      TURNSTILE_SITE_KEY: {
-        type: "text",
-        value: "1x00000000000000000000AA",
-      },
       SITE_PASSWORD: { type: "secret" },
       SESSION_SECRET: { type: "secret" },
       TURNSTILE_SECRET: { type: "secret" },
