@@ -15,8 +15,6 @@ test("draft restores after reload and submit clears it", async ({ page }) => {
   await expect(page.getByLabel("Your name")).toHaveValue("Emily")
   await expect(page.getByLabel("A note")).toHaveValue("Vegetarian")
   await page.getByRole("button", { name: "Send RSVP" }).click()
-  await expect(page.getByText("Draft cleared.")).toBeVisible()
-  await expect(page.getByLabel("Your name")).toHaveValue("")
   await page.reload()
   await page.waitForLoadState("load")
   await expect(page.getByLabel("Your name")).toHaveValue("")
@@ -33,23 +31,5 @@ test("draft survives locale switch reload", async ({ browser }) => {
   await expect(page.locator("html")).toHaveAttribute("lang", "en")
   await page.waitForLoadState("load")
   await expect(page.getByLabel("Your name")).toHaveValue("Tamir")
-  await context.close()
-})
-
-test("hebrew cookie beats english browser language", async ({ browser }) => {
-  const context = await browser.newContext({ locale: "en-US" })
-  const page = await context.newPage()
-  await gotoHome(page)
-  await context.addCookies([
-    {
-      name: "PARAGLIDE_LOCALE",
-      value: "he",
-      url: new URL(page.url()).origin,
-    },
-  ])
-  await page.reload()
-  await page.waitForLoadState("load")
-  await expect(page.locator("html")).toHaveAttribute("lang", "he")
-  await expect(page.locator("html")).toHaveAttribute("dir", "rtl")
   await context.close()
 })

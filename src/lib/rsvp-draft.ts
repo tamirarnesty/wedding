@@ -5,9 +5,9 @@ type RsvpDraft = {
   note: string
 }
 
-const emptyDraft = (): RsvpDraft => ({ name: "", note: "" })
+const emptyDraft = () => ({ name: "", note: "" })
 
-const readDraft = (): RsvpDraft | null => {
+const readDraft = () => {
   const raw = sessionStorage.getItem(storageKey)
   if (!raw) {
     return null

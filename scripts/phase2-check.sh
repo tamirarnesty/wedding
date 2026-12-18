@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Phase 2 local gate. Usage: bash scripts/phase2-check.sh [port]
-# Proves cookie-first EN/HE, Accept-Language, RTL, and no locale URL,
-# then drives the toggle and draft in a real browser via Playwright.
-# Assumes `pnpm build` has just run. Never deploys.
 set -u
 
 PORT="${1:-8796}"
