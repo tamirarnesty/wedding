@@ -2,15 +2,16 @@ import { readFileSync } from "node:fs"
 import type { Page } from "@playwright/test"
 
 const unquoteDotenvValue = (raw: string) => {
-  const trimmed = raw.trimEnd()
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1)
+  const trimmed = raw.trim()
+  const quote = trimmed[0]
+  if (quote === '"' || quote === "'") {
+    const end = trimmed.indexOf(quote, 1)
+    if (end > 0) {
+      return trimmed.slice(1, end)
+    }
   }
   const comment = trimmed.search(/\s+#/)
-  return comment === -1 ? trimmed : trimmed.slice(0, comment)
+  return comment === -1 ? trimmed : trimmed.slice(0, comment).trimEnd()
 }
 
 const configuredPassword = () => {

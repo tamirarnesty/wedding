@@ -47,6 +47,21 @@ SERVER_PID=""
 
 source "$ROOT/scripts/lib/check-server.sh"
 source "$ROOT/scripts/lib/session.sh"
+
+echo "=== helper contracts ==="
+HYPHEN_BODY=$(login_json "-invitation" "XXXX.DUMMY.TOKEN.XXXX")
+echo "PROBE label=login-json-hyphen body=$HYPHEN_BODY"
+if [ "$HYPHEN_BODY" != '{"password":"-invitation","token":"XXXX.DUMMY.TOKEN.XXXX"}' ]; then
+  echo "FAIL label=login-json-hyphen"
+  FAILURES=$((FAILURES + 1))
+fi
+QUOTED_COMMENT=$(unquote_dotenv_value '"secret" # note')
+echo "PROBE label=unquote-quoted-comment got=$QUOTED_COMMENT"
+if [ "$QUOTED_COMMENT" != "secret" ]; then
+  echo "FAIL label=unquote-quoted-comment expected=secret"
+  FAILURES=$((FAILURES + 1))
+fi
+
 start_check_server "$SERVER_LOG"
 
 FETCH_BODY=""

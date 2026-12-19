@@ -3,10 +3,20 @@
 
 unquote_dotenv_value() {
   local value="$1"
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="${value%"${value##*[![:space:]]}"}"
   case "$value" in
-    \"*\") value="${value:1:-1}" ;;
-    \'*\') value="${value:1:-1}" ;;
-    *) value="${value%%[[:space:]]#*}" ;;
+    \"*)
+      value="${value#\"}"
+      value="${value%%\"*}"
+      ;;
+    \'*)
+      value="${value#\'}"
+      value="${value%%\'*}"
+      ;;
+    *)
+      value="${value%%[[:space:]]#*}"
+      ;;
   esac
   printf '%s' "$value"
 }
@@ -32,7 +42,7 @@ login_json() {
   node --input-type=module -e '
     const password = process.argv[1] + (process.argv[3] === "nul" ? "\0" : "")
     process.stdout.write(JSON.stringify({ password, token: process.argv[2] }))
-  ' "$password" "$token" "$mode"
+  ' -- "$password" "$token" "$mode"
 }
 
 mint_session() {
