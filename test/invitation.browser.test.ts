@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test"
 import type { Page } from "@playwright/test"
+import { login } from "./login"
 
 const gotoHome = async (page: Page) => {
-  await page.goto("/")
-  await page.waitForLoadState("load")
+  await login(page)
 }
 
 test("draft restores after reload and submit clears it", async ({ page }) => {

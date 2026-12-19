@@ -2,7 +2,7 @@
 // (.cloudflare/output/v1/workers/default/assets/_shell.html emitted by
 // the previous vite build pass). The shell references the exact hashed
 // entry JS, login JS, and CSS the /login mask page needs; extracting
-// them here is the build-time allowlist DG1 requires. Never hardcode
+// them here is the build-time allowlist. Never hardcode
 // hashed asset names in the Worker.
 import { readFileSync, writeFileSync } from "node:fs"
 

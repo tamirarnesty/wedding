@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // DG1-proven deployable unit: the plugin-generated bundle, not
+  // Deployable unit: the plugin-generated bundle, not
   // src/worker.ts. @cloudflare/vite-plugin emits
   // .cloudflare/output/v1/workers/default/bundle/index.js (already
   // bundled; Wrangler must not re-bundle it) and
@@ -16,5 +16,19 @@
     "directory": "./.cloudflare/output/v1/workers/default/assets",
     "binding": "ASSETS",
     "run_worker_first": true
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LOGIN_COUNTER",
+        "class_name": "LoginCounter"
+      }
+    ]
+  },
+  "exports": {
+    "LoginCounter": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
   }
 }

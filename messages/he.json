@@ -35,6 +35,11 @@
   "rsvp_unavailable": "הדפדפן הזה לא יכול לשמור טיוטה.",
   "rsvp_cleared": "הטיוטה נמחקה.",
   "not_found_body": "העמוד המבוקש לא נמצא.",
-  "login_heading": "כניסה זמנית",
-  "login_body": "נתיב זמני בלבד. חומת הסיסמה תגיע בשלב מאוחר יותר."
+  "login_heading": "ברוכים הבאים",
+  "login_body": "הזינו את הסיסמה כדי לפתוח את ההזמנה.",
+  "login_password_label": "סיסמה",
+  "login_submit": "כניסה",
+  "login_error": "זה לא עבד.",
+  "login_locked": "יותר מדי ניסיונות. נסו שוב מאוחר יותר.",
+  "login_logout": "יציאה"
 }

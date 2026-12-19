@@ -13,8 +13,19 @@ export default {
     assets: {
       runWorkerFirst: true,
     },
+    exports: {
+      LoginCounter: { type: "durable-object", storage: "sqlite" },
+    },
     env: {
       ASSETS: { type: "assets" },
+      LOGIN_COUNTER: {
+        type: "durable-object",
+        worker: "wedding",
+        exportName: "LoginCounter",
+      },
+      SITE_PASSWORD: { type: "secret" },
+      SESSION_SECRET: { type: "secret" },
+      TURNSTILE_SECRET: { type: "secret" },
     },
   },
 }

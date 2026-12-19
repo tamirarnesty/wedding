@@ -21,7 +21,9 @@ BODY=$(mktemp)
 HEADERS=$(mktemp)
 
 source "$ROOT/scripts/lib/check-server.sh"
+source "$ROOT/scripts/lib/session.sh"
 start_check_server "$SERVER_LOG"
+mint_session
 
 assert_hebrew_page() {
   if ! grep -q 'lang="he"' "$BODY" || ! grep -q 'dir="rtl"' "$BODY" || ! grep -q 'אנחנו מתחתנים' "$BODY"; then
@@ -30,7 +32,7 @@ assert_hebrew_page() {
   fi
 }
 
-curl -s --max-time 15 -D "$HEADERS" -o "$BODY" -H 'Accept-Language: he' "$BASE/"
+curl -s --max-time 15 -D "$HEADERS" -o "$BODY" -H "Cookie: $SESSION_COOKIE" -H 'Accept-Language: he' "$BASE/"
 assert_hebrew_page "hebrew Accept-Language"
 if ! grep -qiE '^set-cookie:.*PARAGLIDE_LOCALE=he' "$HEADERS"; then
   echo "FAIL hebrew Accept-Language did not persist PARAGLIDE_LOCALE cookie"
@@ -41,13 +43,13 @@ if grep -qE 'href="/(en|he)/' "$BODY"; then
   FAILURES=$((FAILURES + 1))
 fi
 
-curl -s --max-time 15 -o "$BODY" -H 'Accept-Language: xx-YY,xx;q=0.9' "$BASE/"
+curl -s --max-time 15 -o "$BODY" -H "Cookie: $SESSION_COOKIE" -H 'Accept-Language: xx-YY,xx;q=0.9' "$BASE/"
 if ! grep -q 'lang="en"' "$BODY" || ! grep -q 'Invitation details coming soon' "$BODY"; then
   echo "FAIL unsupported Accept-Language did not fall back to English"
   FAILURES=$((FAILURES + 1))
 fi
 
-curl -s --max-time 15 -o "$BODY" -H 'Cookie: PARAGLIDE_LOCALE=he' -H 'Accept-Language: en' "$BASE/"
+curl -s --max-time 15 -o "$BODY" -H "Cookie: $SESSION_COOKIE; PARAGLIDE_LOCALE=he" -H 'Accept-Language: en' "$BASE/"
 assert_hebrew_page "hebrew cookie"
 
 if ! PW_BASE_URL="$BASE" pnpm exec playwright test; then

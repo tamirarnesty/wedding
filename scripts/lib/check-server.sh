@@ -1,7 +1,9 @@
-# Shared server lifecycle for the Phase 1 and Phase 2 gates.
+# Shared server lifecycle for the Phase 1, Phase 2, and Phase 3 gates.
 # Callers set PORT, HOST, BASE, and SERVER_PID="" before sourcing.
 # Stop only this run's launcher group/tree. Never pattern-kill:
 # a command-line pattern would also match servers from other runs.
+# Each run uses a throwaway --persist-to dir so LoginCounter lockout
+# cannot leak into the next gate.
 
 collect_descendants() {
   local parent="$1" child
@@ -37,6 +39,10 @@ cleanup() {
     done
     SERVER_PID=""
   fi
+  if [ -n "${PERSIST_DIR:-}" ]; then
+    rm -rf "$PERSIST_DIR"
+    PERSIST_DIR=""
+  fi
 }
 
 start_check_server() {
@@ -50,8 +56,9 @@ start_check_server() {
     exit 1
   fi
 
+  PERSIST_DIR=$(mktemp -d /tmp/wedding-wrangler-XXXX)
   set -m
-  pnpm exec wrangler dev --config wrangler.deploy.jsonc --port "$PORT" --ip "$HOST" >"$server_log" 2>&1 </dev/null &
+  pnpm exec wrangler dev --config wrangler.deploy.jsonc --port "$PORT" --ip "$HOST" --persist-to "$PERSIST_DIR" >"$server_log" 2>&1 </dev/null &
   SERVER_PID=$!
 
   local ready=0
